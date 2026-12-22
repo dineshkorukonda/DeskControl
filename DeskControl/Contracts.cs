@@ -69,6 +69,7 @@ public interface IPreview : IDisposable
 }
 public interface IDesk
 {
+    IModules? Modules => null;
     Settings Config { get; }
     Profile? ActiveProfile => null;
     IReadOnlyList<Endpoint> Audio { get; }
