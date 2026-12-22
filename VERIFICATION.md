@@ -1,3 +1,9 @@
+# Verification for 0.3.0
+
+- Release tests with DESKCONTROL_SCAN_TEST enabled passed 21 tests. The live audio switching test was excluded to preserve current Windows routes.
+- Read-only resolution on the connected workstation selected Echo Dot for Work and the Realtek speakers, Intel microphone array and built-in webcam for Laptop. Meeting declined activation with the EarPods unplugged.
+- Simulated tests covered a wired focus session, microphone and output validation, optional camera availability, communication-role changes and rollback across Windows playback and recording roles. Actual EarPods insertion and live webcam preview were not tested in this release.
+
 # Verification for 0.2.0
 
 - Release build and analyzer checks completed with zero warnings and errors. The packaging run with live scan enabled passed 13 tests and skipped the opt-in audio switching test.
@@ -33,4 +39,3 @@ Working set includes shared runtime pages. These are brief samples below the con
 ## Remaining hardware checks
 
 Camera and microphone were not activated for these tests. Verify first frame, actual image quality, mirror, device-busy and privacy-denied paths, camera LED shutdown and microphone peak response manually. Also pending are a live Echo connection, supported BLE and HID battery readings, physical tray clicks, outside-click dismissal, sign-in launch, real global shortcuts, mixed-DPI placement, timed hotplug and sleep/resume.
-

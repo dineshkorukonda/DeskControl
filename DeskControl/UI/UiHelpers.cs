@@ -81,35 +81,8 @@ internal static class UiHelpers
         return visible[0];
     }
 
-    public static bool IsProfileActive(IDesk desk, Profile profile)
-    {
-        bool hasAnyTarget = false;
-
-        if (!string.IsNullOrWhiteSpace(profile.OutputId))
-        {
-            hasAnyTarget = true;
-            var activeOut = desk.Audio.FirstOrDefault(e => !e.Input && e.Default);
-            if (activeOut is null || !string.Equals(activeOut.Id, profile.OutputId, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(profile.InputId))
-        {
-            hasAnyTarget = true;
-            var activeIn = desk.Audio.FirstOrDefault(e => e.Input && e.Default);
-            if (activeIn is null || !string.Equals(activeIn.Id, profile.InputId, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(profile.CameraId))
-        {
-            hasAnyTarget = true;
-            if (!string.Equals(desk.Config.CameraId, profile.CameraId, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        return hasAnyTarget;
-    }
+    public static bool IsProfileActive(IDesk desk, Profile profile) =>
+        ReferenceEquals(desk.ActiveProfile, profile);
 
     public static void OpenWindowsSettings(string uri, Action<string>? notify = null)
     {

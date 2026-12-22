@@ -18,11 +18,17 @@ Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/Desk
 
 | Preset | Output | Input | Local camera |
 | --- | --- | --- | --- |
-| Work | Echo Dot | Logitech webcam | Logitech webcam |
-| Meeting | EarPods | EarPods, then webcam | Logitech webcam |
+| Work | Wired EarPods when connected, otherwise Echo Dot | Unchanged | Unchanged |
+| Meeting | Wired EarPods only | EarPods microphone | Logitech webcam when connected |
 | Laptop | Internal speakers | Microphone array | Built-in |
 
-The presets use name and enclosure hints until you assign a specific ID. An unavailable assignment leaves that part unchanged and reports the problem. A volume preset runs only after a successful output selection. Custom profiles leave unassigned parts alone. Shortcuts are optional, for example Ctrl+Alt+W. Camera assignments affect the next local preview only.
+Choose Work once to listen on the Echo Dot. Plugging in EarPods while automatic Work is active moves playback to them. Removing them does not force the speaker on. Click Work again to select the Echo Dot.
+
+Meeting requires both EarPods audio endpoints before it changes anything. If unavailable, the current Windows output can still be a speaker. Check the warning before joining a call. You can connect the Logitech webcam before or after selecting Meeting. Only the local preview preference changes. Preview always requires an explicit start.
+
+The active mode indicator is session-only. A change away from its audio routes clears it. Windows and calling apps can reroute playback on unplug before DeskControl receives an event. DeskControl warns if the Meeting route changes. It cannot guarantee silence on device loss.
+
+Automatic matching uses product names and camera enclosure hints. Explicit assignments use Windows IDs. Meeting rejects assignments other than EarPods for audio. Leave Work output automatic for switching on plug-in. Shortcuts and volume presets are optional. Unassigned custom profile devices stay unchanged.
 
 Settings live in `%LOCALAPPDATA%\DeskControl\settings.json`. Invalid JSON is moved to `settings.json.invalid`. Fatal errors are logged to `last-error.log` in that directory. Diagnostics can include local device names. Review them before sharing. To uninstall, disable sign-in launch, choose Exit and remove the extracted directory. Remove the settings directory separately if desired.
 

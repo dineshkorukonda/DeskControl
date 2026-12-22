@@ -22,6 +22,7 @@ internal sealed class AudioService : IAudio, IMMNotificationClient
         foreach (var input in new[] { false, true })
         {
             var current = policy.Current(input, Role.Multimedia);
+            var communication = policy.Current(input, Role.Communications);
             var devices = enumerator.EnumerateAudioEndPoints(input ? DataFlow.Capture : DataFlow.Render, DeviceState.All);
             foreach (var device in devices)
             {
@@ -44,7 +45,7 @@ internal sealed class AudioService : IAudio, IMMNotificationClient
                             }
                             catch (COMException) { /* Some drivers only support switching. */ }
                         }
-                        results.Add(new(id, device.FriendlyName, input, state.ToString(), current == id, volume, mute));
+                        results.Add(new(id, device.FriendlyName, input, state.ToString(), current == id, volume, mute) { Communications = communication == id });
                     }
                     catch (COMException) { /* Removed between enumeration and query. */ }
                 }
@@ -83,6 +84,14 @@ internal sealed class AudioService : IAudio, IMMNotificationClient
         using var device = Active(id);
         using var policy = new WindowsPolicy(enumerator);
         Switching.Apply(policy, id, device.DataFlow == DataFlow.Capture);
+    }
+
+    public void SelectPair(string output, string input)
+    {
+        using var speaker = Active(output);
+        using var mic = Active(input);
+        using var policy = new WindowsPolicy(enumerator);
+        Switching.ApplyPair(policy, speaker.ID, mic.ID);
     }
 
     public void Volume(string id, int value)

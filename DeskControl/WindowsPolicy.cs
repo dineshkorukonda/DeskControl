@@ -12,29 +12,35 @@ internal interface IPolicy
 
 internal static class Switching
 {
-    public static void Apply(IPolicy policy, string id, bool input)
+    public static void Apply(IPolicy policy, string id, bool input) => ApplyRoutes(policy, (id,input));
+
+    public static void ApplyPair(IPolicy policy, string output, string input) =>
+        ApplyRoutes(policy, (output,false), (input,true));
+
+    private static void ApplyRoutes(IPolicy policy, params (string Id, bool Input)[] targets)
     {
-        var previous = Enum.GetValues<Role>().ToDictionary(role => role, role => policy.Current(input, role));
-        var changed = new Stack<Role>();
+        var roles = targets.SelectMany(target => Enum.GetValues<Role>().Select(role =>
+            (target.Id, target.Input, Role: role, Previous: policy.Current(target.Input, role)))).ToArray();
+        var changed = new Stack<(Role Role, string? Previous)>();
         try
         {
-            foreach (var role in previous.Keys)
+            foreach (var route in roles)
             {
-                if (previous[role] == id) continue;
-                policy.Set(id, role);
-                changed.Push(role);
+                if (route.Previous == route.Id) continue;
+                policy.Set(route.Id, route.Role);
+                changed.Push((route.Role, route.Previous));
             }
-            if (previous.Keys.Any(role => policy.Current(input, role) != id))
+            if (roles.Any(r => policy.Current(r.Input, r.Role) != r.Id))
                 throw new InvalidOperationException("Windows did not apply all audio roles.");
         }
         catch (Exception ex)
         {
             var restored = true;
-            foreach (var role in changed)
+            foreach (var (role,previous) in changed)
             {
                 try
                 {
-                    if (previous[role] is string old) policy.Set(old, role);
+                    if (previous != null) policy.Set(previous, role);
                     else restored = false;
                 }
                 catch { restored = false; }

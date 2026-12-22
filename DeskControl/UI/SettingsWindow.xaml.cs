@@ -167,6 +167,15 @@ internal partial class SettingsWindow : Window
 
     private static bool IsDefaultAutoProfile(Profile p) => p.Preset >= 0;
 
+    private static string GetProfileMatchingHint(Profile p) => p.Preset switch
+    {
+        0 => "Automatic Work: chooses EarPods when connected, otherwise Echo Dot; leaves mic and camera unchanged.",
+        1 => "Automatic Meeting: requires EarPods for output and mic, with optional Logitech camera preview.",
+        2 => "Automatic Laptop: selects internal speakers, microphone, and built-in camera.",
+        >= 0 => $"Default profile \"{p.Name.Trim()}\" automatically chooses matching devices when left on Automatic.",
+        _ => "Custom profile: devices left as \"Leave unchanged\" stay on their current selection."
+    };
+
     private void LoadSelectedProfileEditor()
     {
         _isUpdatingUi = true;
@@ -208,9 +217,7 @@ internal partial class SettingsWindow : Window
             ? $"(Automatic — match {p.Name.Trim()})"
             : "(Leave unchanged)";
 
-        ProfileMatchingHintText.Text = isAutoProfile
-            ? $"Default profile \"{p.Name.Trim()}\" automatically chooses matching devices when left on Automatic."
-            : "Custom profile: devices left as \"Leave unchanged\" stay on their current selection.";
+        ProfileMatchingHintText.Text = GetProfileMatchingHint(p);
 
         // Outputs
         var outputs = new List<DeviceSelectItem> { new(null, nullLabel) };

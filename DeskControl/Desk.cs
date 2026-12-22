@@ -31,6 +31,8 @@ internal sealed class Desk : IDesk, IDisposable
     private readonly IDiscovery discovery;
     private bool scanning, pending;
     public Settings Config { get; }
+    public Profile? ActiveProfile { get; private set; }
+    private ProfileResult? route;
     public IReadOnlyList<Endpoint> Audio { get; private set; } = [];
     public IReadOnlyList<Camera> Cameras { get; private set; } = [];
     public IReadOnlyList<Peripheral> Devices { get; private set; } = [];
@@ -98,16 +100,51 @@ internal sealed class Desk : IDesk, IDisposable
 
     private void Persist()
     {
+        if (ActiveProfile != null && !Config.Profiles.Contains(ActiveProfile))
+        {
+            ActiveProfile = null;
+            route = null;
+        }
         store.Write(Config);
         periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
         Saved?.Invoke();
         dispatcher.InvokeAsync(() => Changed?.Invoke());
     }
 
-    private void ReadAudio()
+    internal void ReadAudio()
     {
         audioDelay.Stop();
-        Attempt(() => Audio = audio.List());
+        var before = Audio;
+        try { Audio = audio.List(); }
+        catch (Exception ex) { Message?.Invoke(ex.Message); return; }
+
+        if (ActiveProfile is { Preset: 0, OutputId: null } && route != null &&
+            Profiles.EarPodsOutput(before) == null && Profiles.EarPodsOutput(Audio) is { } ear && route.Output != ear.Id)
+        {
+            try
+            {
+                audio.Select(ear.Id);
+                if (ActiveProfile.Volume is int level) audio.Volume(ear.Id, level);
+                Audio = audio.List();
+                route = route with { Output = ear.Id };
+                Message?.Invoke("Work · EarPods connected");
+            }
+            catch (Exception ex) { Message?.Invoke("Could not switch to EarPods. " + ex.Message); }
+        }
+        // If Windows already returned to Echo, keep Work ready for the next plug-in.
+        // Never start loud playback ourselves when wired headphones are removed.
+        if (ActiveProfile is { Preset: 0, OutputId: null } && route != null &&
+            Profiles.EarPodsOutput(before)?.Id == route.Output && Profiles.EarPodsOutput(Audio) == null &&
+            Profiles.WorkOutput(Audio) is { Default: true } echo)
+            route = route with { Output = echo.Id };
+
+        if (route != null && !route.Matches(Audio, ActiveProfile?.Preset == 1))
+        {
+            if (ActiveProfile?.Preset == 1)
+                Message?.Invoke("Meeting audio changed. Check your output before continuing. Windows may be using speakers.");
+            ActiveProfile = null;
+            route = null;
+        }
         Changed?.Invoke();
     }
 
@@ -125,7 +162,14 @@ internal sealed class Desk : IDesk, IDisposable
         {
             var cameras = await preview.ListAsync();
             if (token.IsCancellationRequested) return;
+            var webcam = Profiles.Webcam(cameras);
+            bool webcamArrived = Profiles.Webcam(Cameras) == null;
             Cameras = cameras;
+            if (webcamArrived && webcam != null && ActiveProfile is { Preset: 1, CameraId: null })
+            {
+                Config.CameraId = webcam.Id;
+                Save();
+            }
             Changed?.Invoke();
         }
         catch (Exception ex) { if (!token.IsCancellationRequested) Message?.Invoke(ex.Message); }
@@ -149,12 +193,24 @@ internal sealed class Desk : IDesk, IDisposable
 
     public void Apply(Profile profile)
     {
-        var report = Profiles.Run(profile, profile.Preset, Audio, Cameras,
-            audio.Select, audio.Volume, id => Config.CameraId = id);
+        try { Audio = audio.List(); }
+        catch (Exception ex) { Message?.Invoke("Cannot verify audio devices. " + ex.Message); return; }
+        var result = Profiles.Run(profile, profile.Preset, Audio, Cameras,
+            audio.Select, audio.Volume, id => Config.CameraId = id, audio.SelectPair);
+        if (!result.Success)
+        {
+            ReadAudio();
+            Message?.Invoke(result.Message);
+            return;
+        }
+
+        ActiveProfile = profile;
+        route = result;
+        var report = result.Message;
         try { Persist(); }
         catch (Exception ex) { report += " · Preferences not saved. " + ex.Message; }
         ReadAudio();
-        Message?.Invoke(report);
+        if (ActiveProfile == profile) Message?.Invoke(report);
     }
 
     public void Select(string id) { Attempt(() => audio.Select(id)); ReadAudio(); }
@@ -189,7 +245,3 @@ internal sealed class Desk : IDesk, IDisposable
         lifetime.Dispose();
     }
 }
-
-
-
-

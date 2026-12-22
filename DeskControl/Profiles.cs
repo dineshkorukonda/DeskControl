@@ -34,61 +34,90 @@ internal sealed class Store(string path)
     }
 }
 
-internal static class Profiles
+internal sealed record ProfileResult(bool Success, string Message, string? Output = null, string? Input = null)
 {
-    private static readonly string[] Webcam = ["C505", "Logitech", "Webcam"];
-    private static Endpoint? Resolve(IEnumerable<Endpoint> devices, string? id, string[] terms)
-    {
-        if (!string.IsNullOrWhiteSpace(id)) return devices.FirstOrDefault(e => e.Id == id);
-        return terms.Select(term => devices.FirstOrDefault(e => e.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            .FirstOrDefault(e => e != null);
-    }
-
-    public static string Run(Profile profile, int index, IReadOnlyList<Endpoint> audio,
-        IReadOnlyList<Camera> cameras, Action<string> select, Action<string,int> volume, Action<string> camera)
-    {
-        var problems = new List<string>();
-        var output = Resolve(audio.Where(e => !e.Input && e.Available), profile.OutputId, index switch
-        {
-            0 => ["Echo Dot", "Echo-","Amazon Echo"],
-            1 => ["EarPods"],
-            < 0 => [],
-            _ => ["Speakers (Realtek", "Speakers (Intel", "Internal Speakers"]
-        });
-        var input = Resolve(audio.Where(e => e.Input && e.Available), profile.InputId, index switch
-        {
-            0 => Webcam,
-            1 => ["EarPods", .. Webcam],
-            < 0 => [],
-            _ => ["Microphone Array", "Internal Microphone"]
-        });
-        var preferred = string.IsNullOrWhiteSpace(profile.CameraId)
-            ? index < 0 ? null : cameras.FirstOrDefault(c => index == 2 ? !c.External :
-                Webcam.Any(term => c.Name.Contains(term,StringComparison.OrdinalIgnoreCase)) && c.External)
-            : cameras.FirstOrDefault(c => c.Id == profile.CameraId);
-
-        void TryPart(string part, string? id, Action<string> apply)
-        {
-            if (id == null && index < 0 && string.IsNullOrWhiteSpace(part switch
-            {
-                "output" => profile.OutputId, "microphone" => profile.InputId, _ => profile.CameraId
-            })) return;
-            if (id == null) { problems.Add(part + " unavailable"); return; }
-            try { apply(id); }
-            catch (Exception ex) { problems.Add(part + " failed (" + ex.Message + ")"); }
-        }
-
-        if (index < 0 && string.IsNullOrWhiteSpace(profile.OutputId) && string.IsNullOrWhiteSpace(profile.InputId)
-            && string.IsNullOrWhiteSpace(profile.CameraId)) return "Assign a device to this profile first.";
-        TryPart("output", output?.Id, id =>
-        {
-            select(id);
-            if (profile.Volume is int level) TryPart("volume", id, value => volume(value, level));
-        });
-        TryPart("microphone", input?.Id, select);
-        TryPart("camera", preferred?.Id, camera);
-        return profile.Name + (problems.Count == 0 ? " applied" : " · " + string.Join(", ", problems));
-    }
+    public bool Matches(IReadOnlyList<Endpoint> devices, bool communications) =>
+        (Output == null || devices.Any(e => !e.Input && e.Default && (!communications || e.Communications) && e.Available && e.Id == Output)) &&
+        (Input == null || devices.Any(e => e.Input && e.Default && (!communications || e.Communications) && e.Available && e.Id == Input));
 }
 
+internal static class Profiles
+{
+    private static bool Named(string name, string term) => name.Contains(term, StringComparison.OrdinalIgnoreCase);
 
+    private static Endpoint? Resolve(IEnumerable<Endpoint> devices, string? id, params string[] terms)
+    {
+        if (!string.IsNullOrWhiteSpace(id))
+            return devices.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+        return terms.Select(term => devices.FirstOrDefault(e => Named(e.Name, term))).FirstOrDefault(e => e != null);
+    }
+
+    private static readonly string[] WorkDevices = ["EarPods", "Echo Dot", "Echo-", "Amazon Echo", "Alexa"];
+    public static Endpoint? WorkOutput(IEnumerable<Endpoint> audio) =>
+        Resolve(audio.Where(e => !e.Input && e.Available), null, WorkDevices);
+
+    public static Endpoint? EarPodsOutput(IEnumerable<Endpoint> audio) =>
+        Resolve(audio.Where(e => !e.Input && e.Available), null, "EarPods");
+
+    public static Camera? Webcam(IEnumerable<Camera> cameras) =>
+        cameras.FirstOrDefault(c => c.External && (Named(c.Name, "C505") || Named(c.Name, "Logitech")));
+
+    public static ProfileResult Run(Profile profile, int index, IReadOnlyList<Endpoint> audio,
+        IReadOnlyList<Camera> cameras, Action<string> select, Action<string,int> volume, Action<string> camera,
+        Action<string,string>? selectPair = null)
+    {
+        var outputs = audio.Where(e => !e.Input && e.Available);
+        var inputs = audio.Where(e => e.Input && e.Available);
+        var output = Resolve(outputs, profile.OutputId, index switch
+        {
+            0 => WorkDevices,
+            1 => ["EarPods"],
+            2 => ["Speakers (Realtek", "Speakers (Intel", "Internal Speakers"],
+            _ => []
+        });
+        var input = Resolve(inputs, profile.InputId, index switch
+        {
+            1 => ["EarPods"],
+            2 => ["Microphone Array", "Internal Microphone"],
+            _ => []
+        });
+        var preferred = !string.IsNullOrWhiteSpace(profile.CameraId)
+            ? cameras.FirstOrDefault(c => string.Equals(c.Id, profile.CameraId, StringComparison.OrdinalIgnoreCase))
+            : index switch { 1 => Webcam(cameras), 2 => cameras.FirstOrDefault(c => !c.External), _ => null };
+
+        // Validate the entire meeting route before changing any Windows role.
+        if (index == 1 && (output == null || input == null || !Named(output.Name, "EarPods") || !Named(input.Name, "EarPods")))
+            return new(false, "Meeting not started. Connect the wired EarPods for output and microphone, then try again. Windows audio is unchanged.");
+        if (index == 0 && output == null && string.IsNullOrWhiteSpace(profile.OutputId))
+            return new(false, "Work not started. Connect the Echo Dot or plug in your EarPods.");
+        if ((index == 2 || !string.IsNullOrWhiteSpace(profile.OutputId)) && output == null)
+            return new(false, profile.Name + " · Output unavailable");
+        if ((index == 2 || !string.IsNullOrWhiteSpace(profile.InputId)) && input == null)
+            return new(false, profile.Name + " · Microphone unavailable");
+        if (index != 1 && preferred == null && !string.IsNullOrWhiteSpace(profile.CameraId))
+            return new(false, profile.Name + " · Selected camera unavailable");
+        if (output == null && input == null && preferred == null)
+            return new(false, "Assign a device to this profile first.");
+
+        try
+        {
+            if (selectPair != null && output != null && input != null)
+                selectPair(output.Id, input.Id);
+            else
+            {
+                if (output != null) select(output.Id);
+                if (input != null) select(input.Id);
+            }
+            if (preferred != null) camera(preferred.Id);
+            if (output != null && profile.Volume is int level) volume(output.Id, level);
+        }
+        catch (Exception ex)
+        {
+            return new(false, $"{profile.Name} incomplete. Check your audio routes. {ex.Message}");
+        }
+
+        string message = output == null ? profile.Name + " applied" : $"{profile.Name} · {output.Name}";
+        if (index == 1 && preferred == null) message += " · Webcam not connected";
+        return new(true, message, output?.Id, input?.Id);
+    }
+}

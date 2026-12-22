@@ -9,6 +9,7 @@ namespace DeskControl;
 
 public record Endpoint(string Id, string Name, bool Input, string State, bool Default, int Volume, bool Muted)
 {
+    public bool Communications { get; init; }
     public bool Available => State == "Active";
 }
 public record Camera(string Id, string Name, bool External);
@@ -48,6 +49,7 @@ public interface IAudio : IDisposable
     event Action? Changed;
     IReadOnlyList<Endpoint> List();
     void Select(string id);
+    void SelectPair(string output, string input);
     void Volume(string id, int value);
     void Mute(string id, bool muted);
     float Peak(string id);
@@ -68,6 +70,7 @@ public interface IPreview : IDisposable
 public interface IDesk
 {
     Settings Config { get; }
+    Profile? ActiveProfile => null;
     IReadOnlyList<Endpoint> Audio { get; }
     IReadOnlyList<Camera> Cameras { get; }
     IReadOnlyList<Peripheral> Devices { get; }
@@ -86,6 +89,3 @@ public interface IDesk
     Task StartAsync(string cameraId, Action<BitmapSource> frame);
     void Stop();
 }
-
-
-
