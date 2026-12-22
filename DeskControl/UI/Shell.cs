@@ -42,6 +42,7 @@ public sealed class Shell : IDisposable
         if (_modules is not null)
         {
             _modules.OverviewRequested += OnModulesOverviewRequested;
+            _modules.NavigationRequested += OnModulesNavigationRequested;
             _modules.Switched += OnModulesSwitched;
             _modules.Changed += OnModulesChanged;
         }
@@ -200,6 +201,24 @@ public sealed class Shell : IDisposable
             _dispatcher.BeginInvoke(() => OpenOverviewCore(displayId));
     }
 
+    private void OnModulesNavigationRequested()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_dispatcher.CheckAccess())
+            DismissOverviewForNavigation();
+        else
+            _dispatcher.BeginInvoke(DismissOverviewForNavigation);
+    }
+
+    private void DismissOverviewForNavigation()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_overviewWindow is { IsLoaded: true, HasPendingEditOrDrag: false })
+            _overviewWindow.Close();
+    }
+
     private void OpenOverviewCore(string? displayId)
     {
         if (Volatile.Read(ref _disposed) != 0 || _modules is null) return;
@@ -208,13 +227,21 @@ public sealed class Shell : IDisposable
 
         if (_overviewWindow is { IsLoaded: true })
         {
-            _overviewWindow.FocusDisplayAndRefresh(displayId);
-            if (_overviewWindow.WindowState == WindowState.Minimized)
-                _overviewWindow.WindowState = WindowState.Normal;
-            _overviewWindow.Activate();
-            if (PresentationSource.FromVisual(_overviewWindow) is System.Windows.Interop.HwndSource src)
-                NativeMethods.SetForegroundWindow(src.Handle);
-            return;
+            if (_overviewWindow.IsCloaked())
+            {
+                _overviewWindow.Close();
+                _overviewWindow = null;
+            }
+            else
+            {
+                _overviewWindow.FocusDisplayAndRefresh(displayId);
+                if (_overviewWindow.WindowState == WindowState.Minimized)
+                    _overviewWindow.WindowState = WindowState.Normal;
+                _overviewWindow.Activate();
+                if (PresentationSource.FromVisual(_overviewWindow) is System.Windows.Interop.HwndSource src)
+                    NativeMethods.SetForegroundWindow(src.Handle);
+                return;
+            }
         }
 
         _overviewWindow = new WorkspaceOverviewWindow(_modules, _desk.Config.Theme, Notify, displayId);
@@ -352,6 +379,7 @@ public sealed class Shell : IDisposable
         if (_modules is not null)
         {
             _modules.OverviewRequested -= OnModulesOverviewRequested;
+            _modules.NavigationRequested -= OnModulesNavigationRequested;
             _modules.Switched -= OnModulesSwitched;
             _modules.Changed -= OnModulesChanged;
         }

@@ -155,9 +155,10 @@ internal sealed partial class WindowPlatform : IWindowPlatform
         // Even a visible journaled window can have a minimize waiting in its queue.
         // Enqueue the inverse operation on that same thread before retiring the entry.
         var hwnd = (nint)window.Handle;
+        bool confirmed = current.Minimized || !pending.Contains(window.Key) || WaitUntil(() => IsIconic(hwnd));
         if (!ShowWindowAsync(hwnd, ShowNoActivate)) return false;
         pending.Remove(window.Key);
-        return WaitUntil(() => !IsIconic(hwnd) && IsWindowVisible(hwnd));
+        return confirmed && WaitUntil(() => !IsIconic(hwnd) && IsWindowVisible(hwnd));
     }
 
     private static bool WaitUntil(Func<bool> ready)
@@ -209,9 +210,12 @@ internal sealed partial class WindowPlatform : IWindowPlatform
         return SetWindowPlacement(hwnd, ref placement) && WaitUntil(() => MonitorFromWindow(hwnd, 2) == monitor.Handle);
     }
 
-    public void Focus(AppWindow window)
+    public bool Focus(AppWindow window)
     {
-        if (Verify(window, out _) is { Minimized: false }) SetForegroundWindow((nint)window.Handle);
+        if (Verify(window, out _) is not { Minimized: false }) return false;
+        var hwnd = (nint)window.Handle;
+        return GetForegroundWindow()==hwnd ||
+            (SetForegroundWindow(hwnd) && WaitUntil(()=>GetForegroundWindow()==hwnd && !IsIconic(hwnd)));
     }
 
     [StructLayout(LayoutKind.Sequential)]

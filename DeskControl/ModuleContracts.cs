@@ -54,10 +54,12 @@ public interface IModules
     string CursorDisplay { get; }
     event Action? Changed;
     event Action<string>? OverviewRequested;
+    event Action? NavigationRequested;
     event Action<SpaceNotice>? Switched;
     void Save();
     void Refresh();
     void Overview();
+    void Activate(AppWindow window);
     void Switch(string display, string space);
     void Step(string display, int delta);
     void Create(string display, string name);
@@ -84,7 +86,7 @@ internal interface IWindowPlatform : IDisposable
     bool MinimizePending(AppWindow window) => false;
     bool Restore(AppWindow window);
     bool Move(AppWindow window, DisplayInfo target, Rectangle bounds);
-    void Focus(AppWindow window);
+    bool Focus(AppWindow window);
 }
 internal interface IBarService : IDisposable
 {

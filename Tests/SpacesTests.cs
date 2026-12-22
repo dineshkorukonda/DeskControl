@@ -27,6 +27,49 @@ public sealed class SpacesTests
     }
 
     [Fact]
+    public void CardSelectionActivatesExactWindowEvenWhenAlreadyOnItsWorkspace()
+    {
+        var engine=Start();
+        engine.Foreground(1);
+        Assert.True(engine.Activate(native.Items[3]));
+        Assert.Equal(3,native.Foreground);
+        Assert.False(native.Items[3].Minimized);
+        Assert.False(native.Items[2].Minimized);
+        engine.Step("a",1);
+        Assert.True(engine.Activate(native.Items[1]));
+        Assert.Equal(1,native.Foreground);
+        Assert.False(native.Items[1].Minimized);
+        Assert.Empty(state.Parked);
+        Assert.False(engine.Activate(native.Items[1] with {Started=980}));
+    }
+
+    [Fact]
+    public void RejectedCardFocusDoesNotReplaceHistoryAndReturnTriesAnotherWindow()
+    {
+        native.Items[3]=native.Items[3] with {Minimized=false};
+        var engine=Start();
+        engine.Foreground(1);
+        native.RefuseFocus=3;
+        Assert.False(engine.Activate(native.Items[3]));
+        var group=state.Collections["a"];
+        Assert.Equal(native.Items[1].Key,group.LastFocus[group.Active]);
+        native.RefuseFocus=1;
+        engine.Step("a",1);
+        engine.Step("a",-1);
+        Assert.Equal(3,native.Foreground);
+    }
+
+    [Fact]
+    public void ReturnToWorkspaceWithNoFocusHistoryFocusesRestoredWindow()
+    {
+        var engine=Start();
+        engine.Step("a",1);
+        engine.Step("a",-1);
+        Assert.Equal(1,native.Foreground);
+        Assert.True(native.Items[3].Minimized);
+    }
+
+    [Fact]
     public void IndependentSwitchRestoresFocusAndLeavesUserMinimizedAlone()
     {
         var engine = Start();
@@ -253,7 +296,13 @@ public sealed class SpacesTests
         public bool Exists(string key)=>Items.Values.Any(w=>w.Key==key);
         public bool Restore(AppWindow w) {Operations.Add(w.Handle); Items[w.Handle]=w with{Minimized=false};return true;}
         public bool Move(AppWindow w, DisplayInfo d,Rectangle bounds){Items[w.Handle]=w with{DisplayId=d.Id,Bounds=bounds};return true;}
-        public void Focus(AppWindow w)=>Foreground=w.Handle;
+        public long RefuseFocus;
+        public bool Focus(AppWindow w)
+        {
+            if (RefuseFocus==w.Handle) return false;
+            Foreground=w.Handle;
+            return true;
+        }
         public void Dispose(){}
     }
 }

@@ -36,6 +36,7 @@ internal sealed class Modules : IModules, IDisposable
     }
     public event Action? Changed;
     public event Action<string>? OverviewRequested;
+    public event Action? NavigationRequested;
     public event Action<SpaceNotice>? Switched;
 
     public Modules(string folder,Action<string> alert,Func<IWindowPlatform>? createPlatform=null)
@@ -59,16 +60,28 @@ internal sealed class Modules : IModules, IDisposable
         if(!invalid) store.Write(state);
     }
 
-    private void Guard(Action action)
+    private void Guard(Action action,bool scanOnly=false)
     {
         if(disposed || busy) return;
+        var before=scanOnly ? Monitors : null;
         busy=true;
-        try { action(); }
+        try
+        {
+            action();
+            // Foreground and location events often leave the cards identical.
+            // Rebuilding them mid-click can discard the pending pointer event.
+            if(before!=null && SameOverview(before,Monitors)) return;
+        }
         catch(Exception e) { warning="DeskSpaces · "+e.Message; alert(warning); }
         finally { busy=false; }
         try { Changed?.Invoke(); }
         catch(Exception e) { alert("Workspace display unavailable. "+e.Message); }
     }
+
+    internal static bool SameOverview(IReadOnlyList<MonitorView> before,IReadOnlyList<MonitorView> after) =>
+        before.Count==after.Count && before.Zip(after).All(pair=>
+            pair.First.Display==pair.Second.Display && pair.First.ActiveId==pair.Second.ActiveId &&
+            pair.First.Spaces.SequenceEqual(pair.Second.Spaces) && pair.First.Windows.SequenceEqual(pair.Second.Windows));
 
     public void Start()=>Guard(()=>
     {
@@ -134,7 +147,7 @@ internal sealed class Modules : IModules, IDisposable
         engine.Scan();
         long target=Interlocked.Exchange(ref foreground,0);
         if(target!=0 && platform?.Foreground==target) engine.Foreground(target);
-    });
+    },scanOnly:true);
 
     public void Save()
     {
@@ -170,6 +183,10 @@ internal sealed class Modules : IModules, IDisposable
 
     public void Step(string display,int delta)=>Operate(e=>e.Step(display,delta));
     public void Switch(string display,string space)=>Operate(e=>e.Switch(display,space));
+    public void Activate(AppWindow window)=>Operate(e=>
+    {
+        if(!e.Activate(window)) alert("Windows couldn't bring that window forward. Select it from the taskbar or refresh the overview.");
+    });
     public void Create(string display,string name)=>Operate(e=>e.Create(display,name));
     public void Close(string display,string space)=>Operate(e=>e.Close(display,space));
     public void Rename(string display,string space,string name)=>Operate(e=>e.Rename(display,space,name));
@@ -210,6 +227,8 @@ internal sealed class Modules : IModules, IDisposable
             var view=e.Views.FirstOrDefault(v=>v.Display.Id==display);
             if(view==null) return;
             e.RememberFocus(platform!.Foreground);
+            if(action is SpaceInputs.Next or SpaceInputs.Previous or SpaceInputs.Add or SpaceInputs.Close)
+                NavigationRequested?.Invoke();
             switch(action)
             {
                 case SpaceInputs.Next:e.Step(display,1);break;
@@ -220,7 +239,11 @@ internal sealed class Modules : IModules, IDisposable
                 case SpaceInputs.Forward:e.MoveActive(1);break;
                 default:
                     if(action.StartsWith(SpaceInputs.Jump) && int.TryParse(action[SpaceInputs.Jump.Length..],out int i)
-                        && i>0 && i<=view.Spaces.Count) e.Switch(display,view.Spaces[i-1].Id);
+                        && i>0 && i<=view.Spaces.Count)
+                    {
+                        NavigationRequested?.Invoke();
+                        e.Switch(display,view.Spaces[i-1].Id);
+                    }
                     break;
             }
         });

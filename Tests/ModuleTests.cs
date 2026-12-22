@@ -2,10 +2,21 @@ using DeskControl;
 using DeskControl.UI;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 public sealed class ModuleTests
 {
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T:DependencyObject
+    {
+        foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if(child is T match) yield return match;
+            foreach(var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
     [Fact]
     public async Task SettingsOverviewAndRecoveryThroughModuleHost()
     {
@@ -29,6 +40,13 @@ public sealed class ModuleTests
                 modules.Save();
                 Assert.Contains("conflict",modules.Status);
                 Assert.Equal(2,modules.Monitors.Count);
+                int updates=0;
+                modules.Changed+=()=>updates++;
+                modules.Refresh();
+                Assert.Equal(0,updates);
+                fake.Items[1]=fake.Items[1] with {Title="Changed"};
+                modules.Refresh();
+                Assert.Equal(1,updates);
                 var desk=new PanelTests.FakeDesk{Modules=modules};
                 var settings=new SettingsWindow(desk,()=>{},()=>{},messages.Add);
                 settings.Measure(new Size(900,720));
@@ -57,6 +75,20 @@ public sealed class ModuleTests
                 Assert.True(notice!=null,modules.Status+" "+string.Join(" | ",messages));
                 Assert.Equal("a",notice?.Display.Id);
                 Assert.True(fake.Items[1].Minimized);
+                overview.NotifyModulesChanged();
+                overview.UpdateLayout();
+                var card=Descendants<Border>(overview).Single(b=>b.ToolTip is string text && text.StartsWith("Changed\n"));
+                bool dismissed=false;
+                overview.Closed+=(_,_)=>dismissed=true;
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left)
+                    {RoutedEvent=UIElement.PreviewMouseLeftButtonDownEvent});
+                overview.NotifyModulesChanged();
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,1,MouseButton.Left)
+                    {RoutedEvent=UIElement.MouseLeftButtonUpEvent});
+                Assert.True(dismissed);
+                Assert.Equal(1,fake.Foreground);
+                Assert.False(fake.Items[1].Minimized);
+                modules.Step("a",1);
                 fake.Cloaked=1;
                 modules.RestoreAll();
                 Assert.Contains("retry",modules.Status);
@@ -65,7 +97,6 @@ public sealed class ModuleTests
                 Assert.False(fake.Items[1].Minimized);
                 Assert.False(modules.Options.SpacesEnabled);
                 overlay.Close();
-                overview.Close();
                 settings.Close();
                 result.SetResult();
             }

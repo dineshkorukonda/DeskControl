@@ -1,8 +1,11 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -10,6 +13,9 @@ namespace DeskControl.UI;
 
 internal partial class WorkspaceOverviewWindow : Window
 {
+    private const int DwmwaCloaked = 14;
+    private static readonly object WindowCardTag = new();
+
     private readonly IModules _modules;
     private readonly Action<string> _notify;
     private readonly Dictionary<string, string> _newSpaceDrafts = new(StringComparer.OrdinalIgnoreCase);
@@ -21,14 +27,28 @@ internal partial class WorkspaceOverviewWindow : Window
     private bool _isDraggingWindow;
     private bool _pendingRefresh;
     private bool _hasPositionedOnce;
+    private bool _isClosed;
     private string _themeSetting;
 
     private WindowCard? _dragCandidate;
     private FrameworkElement? _dragSourceElement;
     private Point _dragStartPoint;
+    private (string DisplayId, string SpaceId)? _pressedSpaceTile;
+    private ContextMenu? _activeContextMenu;
 
     public string? FocusedDisplayId => _focusedDisplayId;
-    public bool HasPendingEditOrDrag => _isDraggingWindow || _renamingSpaceId is not null || IsNewSpaceInputFocused();
+    public bool HasPendingEditOrDrag =>
+        _isDraggingWindow ||
+        _dragCandidate is not null ||
+        _pressedSpaceTile is not null ||
+        Mouse.LeftButton == MouseButtonState.Pressed ||
+        Mouse.RightButton == MouseButtonState.Pressed ||
+        _activeContextMenu is { IsOpen: true } ||
+        _renamingSpaceId is not null ||
+        IsNewSpaceInputFocused();
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int attrValue, int attrSize);
 
     public WorkspaceOverviewWindow(
         IModules modules,
@@ -47,11 +67,36 @@ internal partial class WorkspaceOverviewWindow : Window
 
         PreviewKeyDown += OnWindowPreviewKeyDown;
         PreviewMouseMove += OnWindowPreviewMouseMove;
-        PreviewMouseLeftButtonUp += OnWindowPreviewMouseLeftButtonUp;
+        AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(OnWindowMouseLeftButtonUp), handledEventsToo: true);
+        AddHandler(MouseRightButtonUpEvent, new MouseButtonEventHandler(OnWindowMouseRightButtonUp), handledEventsToo: true);
+        Deactivated += (_, _) => ClearPointerStateAndFlush();
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _activeContextMenu = null;
+            _dragCandidate = null;
+            _dragSourceElement = null;
+            _pressedSpaceTile = null;
+        };
         SourceInitialized += (_, _) => ApplyChrome();
 
         ApplyTheme(ThemeManager.ResolveIsDark(_themeSetting));
         FocusDisplayAndRefresh(focusedDisplayId);
+    }
+
+    internal bool IsCloaked()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            return hwnd != IntPtr.Zero &&
+                   DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 &&
+                   cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void UpdateThemeSetting(string themeSetting)
@@ -82,6 +127,8 @@ internal partial class WorkspaceOverviewWindow : Window
 
     public void NotifyModulesChanged()
     {
+        if (_isClosed)
+            return;
         if (HasPendingEditOrDrag)
         {
             _pendingRefresh = true;
@@ -94,7 +141,7 @@ internal partial class WorkspaceOverviewWindow : Window
 
     private void FlushPendingRefreshIfIdle()
     {
-        if (_pendingRefresh && !HasPendingEditOrDrag)
+        if (!_isClosed && _pendingRefresh && !HasPendingEditOrDrag)
         {
             _pendingRefresh = false;
             _focusedDisplayId = ResolveFocusDisplayId(_focusedDisplayId);
@@ -408,10 +455,33 @@ internal partial class WorkspaceOverviewWindow : Window
             BorderThickness = new Thickness(isActive ? 1.5 : 1),
             Margin = new Thickness(0, 0, index < totalSpaces - 1 ? 8 : 0, 0),
             AllowDrop = true,
-            SnapsToDevicePixels = true
+            SnapsToDevicePixels = true,
+            Cursor = isRenaming ? Cursors.Arrow : Cursors.Hand
         };
         col.SetResourceReference(Border.BackgroundProperty, "CardElevatedBrush");
         col.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "CardBorderBrush");
+
+        var spaceTileKey = (monitor.Display.Id, space.Id);
+        col.MouseLeftButtonDown += (_, e) =>
+        {
+            if (isRenaming || e.ClickCount > 1 || _isDraggingWindow)
+                return;
+            if (IsExcludedFromSpaceClick(e.OriginalSource as DependencyObject))
+                return;
+            _pressedSpaceTile = spaceTileKey;
+        };
+        col.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!Equals(_pressedSpaceTile, spaceTileKey))
+                return;
+            _pressedSpaceTile = null;
+            if (isRenaming || _isDraggingWindow)
+                return;
+            if (IsExcludedFromSpaceClick(e.OriginalSource as DependencyObject))
+                return;
+            e.Handled = true;
+            SwitchToSpace(monitor.Display.Id, space.Id);
+        };
 
         // Drag & Drop handlers on the space column
         col.DragEnter += (_, e) =>
@@ -459,25 +529,15 @@ internal partial class WorkspaceOverviewWindow : Window
 
         var root = new DockPanel();
 
-        // Space Column Header (click to activate)
+        // Space Column Header
         var headerBorder = new Border
         {
             CornerRadius = new CornerRadius(8, 8, 0, 0),
             Padding = new Thickness(9, 7, 6, 7),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Cursor = Cursors.Hand
+            BorderThickness = new Thickness(0, 0, 0, 1)
         };
         headerBorder.SetResourceReference(Border.BackgroundProperty, isActive ? "AccentSubtleBrush" : "ControlBackgroundBrush");
         headerBorder.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBorderBrush" : "DividerBrush");
-        headerBorder.MouseLeftButtonUp += (_, e) =>
-        {
-            if (isRenaming || e.ClickCount > 1) return;
-            if (e.OriginalSource is DependencyObject d && FindAncestor<Button>(d) is not null)
-                return;
-            if (e.OriginalSource is DependencyObject d2 && FindAncestor<TextBox>(d2) is not null)
-                return;
-            SwitchToSpace(monitor.Display.Id, space.Id);
-        };
         DockPanel.SetDock(headerBorder, Dock.Top);
 
         var headerGrid = new Grid();
@@ -548,17 +608,9 @@ internal partial class WorkspaceOverviewWindow : Window
                 MaxWidth = 104,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = $"{space.Name} (click to switch, double-click to rename)"
+                ToolTip = $"{space.Name} (click to switch)"
             };
             nameLbl.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-            nameLbl.MouseLeftButtonDown += (_, e) =>
-            {
-                if (e.ClickCount == 2)
-                {
-                    e.Handled = true;
-                    BeginRename(monitor.Display.Id, space.Id, space.Name);
-                }
-            };
             titleArea.Children.Add(nameLbl);
         }
 
@@ -618,7 +670,7 @@ internal partial class WorkspaceOverviewWindow : Window
             emptyHint.SetResourceReference(Border.BorderBrushProperty, "DividerBrush");
             var emptyTxt = new TextBlock
             {
-                Text = "Drop window here\nor click header to switch",
+                Text = "Empty space · Click to switch\nor drop a window here",
                 FontSize = 11,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
@@ -626,7 +678,6 @@ internal partial class WorkspaceOverviewWindow : Window
             };
             emptyTxt.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
             emptyHint.Child = emptyTxt;
-            emptyHint.MouseLeftButtonUp += (_, _) => SwitchToSpace(monitor.Display.Id, space.Id);
             bodyStack.Children.Add(emptyHint);
         }
         else
@@ -649,7 +700,8 @@ internal partial class WorkspaceOverviewWindow : Window
             BorderThickness = new Thickness(1),
             Padding = new Thickness(7, 6, 5, 6),
             Margin = new Thickness(0, 0, 0, 5),
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Tag = WindowCardTag
         };
         cardBorder.SetResourceReference(Border.BackgroundProperty, "CardBackgroundBrush");
         cardBorder.SetResourceReference(Border.BorderBrushProperty, card.Pinned ? "AccentBorderBrush" : "CardBorderBrush");
@@ -657,7 +709,7 @@ internal partial class WorkspaceOverviewWindow : Window
         string appName = !string.IsNullOrWhiteSpace(w.Identity)
             ? w.Identity
             : (!string.IsNullOrWhiteSpace(w.Path) ? System.IO.Path.GetFileNameWithoutExtension(w.Path) : w.ClassName);
-        cardBorder.ToolTip = $"{w.Title}\n{appName}{(card.Pinned ? " · Pinned" : "")}{(w.Minimized ? " · Minimized" : "")}\nDrag to move across spaces or monitors";
+        cardBorder.ToolTip = $"{w.Title}\n{appName}{(card.Pinned ? " · Pinned" : "")}{(w.Minimized ? " · Minimized" : "")}\nClick to switch · Drag to move across spaces or monitors";
 
         cardBorder.MouseEnter += (_, _) => cardBorder.SetResourceReference(Border.BackgroundProperty, "ControlHoverBrush");
         cardBorder.MouseLeave += (_, _) => cardBorder.SetResourceReference(Border.BackgroundProperty, "CardBackgroundBrush");
@@ -670,6 +722,7 @@ internal partial class WorkspaceOverviewWindow : Window
                 _dragSourceElement = null;
                 return;
             }
+            _pressedSpaceTile = null;
             _dragCandidate = card;
             _dragSourceElement = cardBorder;
             _dragStartPoint = e.GetPosition(this);
@@ -677,12 +730,15 @@ internal partial class WorkspaceOverviewWindow : Window
 
         cardBorder.MouseLeftButtonUp += (_, e) =>
         {
-            if (_dragCandidate is null) return;
+            if (_dragCandidate is null || !ReferenceEquals(_dragSourceElement, cardBorder))
+                return;
             _dragCandidate = null;
             _dragSourceElement = null;
+            _pressedSpaceTile = null;
             if (e.OriginalSource is DependencyObject d && FindAncestor<Button>(d) is not null)
                 return;
-            SwitchToSpace(monitor.Display.Id, space.Id);
+            e.Handled = true;
+            ActivateWindowCard(card.Window);
         };
 
         // Accessible Move-To / Pin context menu
@@ -801,6 +857,13 @@ internal partial class WorkspaceOverviewWindow : Window
         {
             Resources = Resources,
             Style = (Style)Resources["FluentContextMenuStyle"]
+        };
+        menu.Opened += (_, _) => _activeContextMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeContextMenu, menu))
+                _activeContextMenu = null;
+            FlushPendingRefreshIfIdle();
         };
         var itemStyle = (Style)Resources["FluentMenuItemStyle"];
 
@@ -941,8 +1004,35 @@ internal partial class WorkspaceOverviewWindow : Window
         RebuildMonitors();
     }
 
+    private void DismissOverview()
+    {
+        if (_isClosed)
+            return;
+        _isClosed = true;
+        _activeContextMenu = null;
+        _dragCandidate = null;
+        _dragSourceElement = null;
+        _pressedSpaceTile = null;
+        _pendingRefresh = false;
+        Close();
+    }
+
+    private void ActivateWindowCard(AppWindow window)
+    {
+        DismissOverview();
+        try
+        {
+            _modules.Activate(window);
+        }
+        catch (Exception ex)
+        {
+            _notify($"Unable to switch to window: {ex.Message}");
+        }
+    }
+
     private void SwitchToSpace(string displayId, string spaceId)
     {
+        DismissOverview();
         try
         {
             _modules.Switch(displayId, spaceId);
@@ -953,13 +1043,30 @@ internal partial class WorkspaceOverviewWindow : Window
         }
     }
 
+    private static bool IsExcludedFromSpaceClick(DependencyObject? current)
+    {
+        while (current is not null)
+        {
+            if (current is Button or TextBox)
+                return true;
+            if (current is Border border && ReferenceEquals(border.Tag, WindowCardTag))
+                return true;
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
     {
         while (current is not null)
         {
             if (current is T match)
                 return match;
-            current = VisualTreeHelper.GetParent(current);
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
         }
         return null;
     }
@@ -1002,7 +1109,14 @@ internal partial class WorkspaceOverviewWindow : Window
 
     private void OnWindowPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragCandidate is null || _dragSourceElement is null || e.LeftButton != MouseButtonState.Pressed)
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            if (!_isDraggingWindow && (_dragCandidate is not null || _pressedSpaceTile is not null || _pendingRefresh))
+                ClearPointerStateAndFlush();
+            return;
+        }
+
+        if (_dragCandidate is null || _dragSourceElement is null)
             return;
 
         var pos = e.GetPosition(this);
@@ -1014,6 +1128,7 @@ internal partial class WorkspaceOverviewWindow : Window
         var source = _dragSourceElement;
         _dragCandidate = null;
         _dragSourceElement = null;
+        _pressedSpaceTile = null;
         _isDraggingWindow = true;
         try
         {
@@ -1026,13 +1141,25 @@ internal partial class WorkspaceOverviewWindow : Window
         }
     }
 
-    private void OnWindowPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void OnWindowMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_isDraggingWindow && e.OriginalSource is DependencyObject d && FindAncestor<Border>(d) is null)
-        {
-            _dragCandidate = null;
-            _dragSourceElement = null;
-        }
+        if (!_isDraggingWindow)
+            ClearPointerStateAndFlush();
+    }
+
+    private void OnWindowMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_isClosed)
+            return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, FlushPendingRefreshIfIdle);
+    }
+
+    private void ClearPointerStateAndFlush()
+    {
+        _dragCandidate = null;
+        _dragSourceElement = null;
+        _pressedSpaceTile = null;
+        FlushPendingRefreshIfIdle();
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)

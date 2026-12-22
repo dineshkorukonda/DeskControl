@@ -219,6 +219,28 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
         group.LastFocus[group.Active]=w.Key;
     }
 
+    public bool Activate(AppWindow selection)
+    {
+        if (!windows.TryGetValue(selection.Key,out var window) ||
+            !Assignments.TryGetValue(selection.Key,out var assignment) || assignment.Away ||
+            !Valid(assignment.Display,assignment.Space)) return false;
+        var group=Group(assignment.Display);
+        if (!assignment.Pinned && group.Active!=assignment.Space)
+            Switch(assignment.Display,assignment.Space,false);
+        window=windows[selection.Key];
+        // Only a direct card click may unminimize a window the user minimized.
+        if (window.Minimized)
+        {
+            if (!platform.Restore(window)) return false;
+            Parked.Remove(window.Key);
+            windows[window.Key]=window=window with {Minimized=false};
+        }
+        if (!platform.Focus(window)) return false;
+        group.LastFocus[group.Active]=window.Key;
+        persist();
+        return true;
+    }
+
     public void Switch(string display,string space,bool focus=true)
     {
         if (!Valid(display,space)) return;
@@ -227,9 +249,15 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
         group.Active=space;
         var local=windows.Values.Where(w=>Assignments.TryGetValue(w.Key,out var a) && a.Display==display && !a.Away).ToArray();
         foreach (var w in local.OrderBy(w=>Assignments[w.Key].Space==space)) Reconcile(w);
-        if (focus && group.LastFocus.TryGetValue(space,out var key) && windows.TryGetValue(key,out var last)
-            && !last.Minimized && Assignments.TryGetValue(key,out var target) && target.Display==display &&
-            (target.Space==space || target.Pinned)) platform.Focus(last);
+        if (focus)
+        {
+            var candidates=local.Select(w=>windows[w.Key]).Where(w=>!w.Minimized &&
+                (Assignments[w.Key].Space==space || Assignments[w.Key].Pinned)).ToArray();
+            var last=group.LastFocus.GetValueOrDefault(space);
+            foreach (var target in candidates.Where(w=>w.Key==last || !Assignments[w.Key].Pinned)
+                         .OrderByDescending(w=>w.Key==last))
+                if (platform.Focus(target)) break;
+        }
         persist();
         if (Options.Overlay)
         {

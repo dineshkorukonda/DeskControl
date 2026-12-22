@@ -125,7 +125,7 @@ internal static class Harness
         public bool Restore(AppWindow w)=>Allowed(w)&&native.Restore(w);
         public bool Minimize(AppWindow w)=>Allowed(w)&&native.Minimize(w);
         public bool Move(AppWindow w,DisplayInfo d,Rectangle r)=>Allowed(w)&&native.Move(w,d,r);
-        public void Focus(AppWindow w) {}
+        public bool Focus(AppWindow w)=>false;
         public void Dispose()=>native.Dispose();
     }
 }
