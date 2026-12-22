@@ -1,3 +1,10 @@
+# Verification for 0.2.0
+
+- Release build and analyzer checks completed with zero warnings and errors. The packaging run with live scan enabled passed 13 tests and skipped the opt-in audio switching test.
+- The WPF test checks opaque black resources in all three windows, expandable audio and peripheral lists, the volume target when the default is hidden, taskbar visibility, close and restore behavior, and mock media cleanup when minimizing either preview window.
+- Verified the archive checksum before installation. After startup, the installed window had the Windows APPWINDOW extended style, no owner, and a 416 by 504 pixel frame on the laptop display. Native WM_CLOSE minimized it. SC_RESTORE returned the same window to its previous dimensions. A repeat launch kept the same process. These checks simulated Windows messages. They did not click a physical taskbar button or activate the webcam.
+- Memory and CPU figures below apply to 0.1.0 only.
+
 # Verification for 0.1.0
 
 Test machine running Windows 11 build 26300, x64, SDK 10.0.405, .NET desktop runtime 10.0.16. Results are observations on this workstation.
@@ -26,3 +33,4 @@ Working set includes shared runtime pages. These are brief samples below the con
 ## Remaining hardware checks
 
 Camera and microphone were not activated for these tests. Verify first frame, actual image quality, mirror, device-busy and privacy-denied paths, camera LED shutdown and microphone peak response manually. Also pending are a live Echo connection, supported BLE and HID battery readings, physical tray clicks, outside-click dismissal, sign-in launch, real global shortcuts, mixed-DPI placement, timed hotplug and sleep/resume.
+
