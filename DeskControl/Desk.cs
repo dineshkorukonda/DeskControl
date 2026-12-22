@@ -1,0 +1,165 @@
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace DeskControl;
+
+internal sealed class BatteryAlerts
+{
+    private readonly HashSet<string> warned = new();
+    public bool Check(Peripheral device, int threshold)
+    {
+        if (!device.Connected || device.Battery is not int charge) return false;
+        if (threshold > 0 && charge >= 0 && charge <= threshold && device.Charging != true)
+            return warned.Add(device.Id);
+        warned.Remove(device.Id);
+        return false;
+    }
+}
+
+internal sealed class Desk : IDesk, IDisposable
+{
+    private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly DispatcherTimer audioDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private readonly DispatcherTimer scanDelay = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private readonly DispatcherTimer periodic = new();
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly BatteryAlerts alerts = new();
+    private readonly Store store;
+    private readonly IAudio audio;
+    private readonly IPreview preview;
+    private readonly IDiscovery discovery;
+    private bool scanning, pending;
+    public Settings Config { get; }
+    public IReadOnlyList<Endpoint> Audio { get; private set; } = [];
+    public IReadOnlyList<Camera> Cameras { get; private set; } = [];
+    public IReadOnlyList<Peripheral> Devices { get; private set; } = [];
+    public event Action? Changed;
+    public event Action? Saved;
+    public event Action<string>? Message;
+    public event Action<string>? Alert;
+
+    public Desk(Store store, IAudio audio, IPreview preview, IDiscovery discovery)
+    {
+        this.store = store;
+        this.audio = audio;
+        this.preview = preview;
+        this.discovery = discovery;
+        Config = store.Read();
+        audioDelay.Tick += (_,_) => ReadAudio();
+        scanDelay.Tick += (_,_) => Refresh();
+        periodic.Tick += (_,_) => Refresh();
+        audio.Changed += AudioChanged;
+        discovery.Changed += DevicesChanged;
+        SystemEvents.PowerModeChanged += Power;
+    }
+
+    private void Power(object sender, PowerModeChangedEventArgs args)
+    {
+        if (args.Mode == PowerModes.Resume) DevicesChanged();
+        if (args.Mode == PowerModes.Suspend) dispatcher.InvokeAsync(() => { Stop(); StopMeter(); });
+    }
+
+    private void Schedule(DispatcherTimer timer) => dispatcher.InvokeAsync(() =>
+    {
+        if (!lifetime.IsCancellationRequested && !timer.IsEnabled) timer.Start();
+    });
+
+    private void AudioChanged() => Schedule(audioDelay);
+    private void DevicesChanged() => Schedule(scanDelay);
+    public string Name(string id, string original) =>
+        Config.Devices.TryGetValue(id, out var item) && !string.IsNullOrWhiteSpace(item.Alias) ? item.Alias : original;
+
+    private void Attempt(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { Message?.Invoke(ex.Message); }
+    }
+
+    public void Save()
+    {
+        Attempt(() =>
+        {
+            store.Write(Config);
+            periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
+            Saved?.Invoke();
+        });
+        dispatcher.InvokeAsync(() => Changed?.Invoke());
+    }
+
+    private void ReadAudio()
+    {
+        audioDelay.Stop();
+        Attempt(() => Audio = audio.List());
+        Changed?.Invoke();
+    }
+
+    public async void Refresh()
+    {
+        scanDelay.Stop();
+        if (lifetime.IsCancellationRequested) return;
+        if (scanning) { pending = true; return; }
+        scanning = true;
+        periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
+        periodic.Start();
+        ReadAudio();
+        var token = lifetime.Token;
+        try
+        {
+            var cameras = await preview.ListAsync();
+            if (token.IsCancellationRequested) return;
+            Cameras = cameras;
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { if (!token.IsCancellationRequested) Message?.Invoke(ex.Message); }
+        try
+        {
+            var result = await Task.Run(() => discovery.ScanAsync(token), token);
+            if (token.IsCancellationRequested) return;
+            Devices = result;
+            foreach (var device in result)
+                if (alerts.Check(device, Config.LowBattery) && Config.Devices.GetValueOrDefault(device.Id)?.Hidden != true)
+                    Alert?.Invoke($"{Name(device.Id,device.Name)} · {device.Battery}% battery remaining");
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { if (!token.IsCancellationRequested) Message?.Invoke(ex.Message); }
+        finally
+        {
+            scanning = false;
+            if (pending) { pending = false; DevicesChanged(); }
+        }
+    }
+
+    public void Apply(Profile profile)
+    {
+        var report = Profiles.Run(profile, profile.Preset, Audio, Cameras,
+            audio.Select, audio.Volume, id => Config.CameraId = id);
+        Save();
+        ReadAudio();
+        Message?.Invoke(report);
+    }
+
+    public void Select(string id) { Attempt(() => audio.Select(id)); ReadAudio(); }
+    public void Volume(string id,int value) => Attempt(() => audio.Volume(id,value));
+    public void Mute(string id,bool muted) { Attempt(() => audio.Mute(id,muted)); AudioChanged(); }
+    public float Peak(string id) => audio.Peak(id);
+    public void StopMeter() => audio.StopMeter();
+    public Task StartAsync(string cameraId, Action<BitmapSource> frame) => preview.StartAsync(cameraId,frame);
+    public void Stop() => preview.Stop();
+
+    public void Dispose()
+    {
+        SystemEvents.PowerModeChanged -= Power;
+        lifetime.Cancel();
+        audioDelay.Stop();
+        scanDelay.Stop();
+        periodic.Stop();
+        audio.Changed -= AudioChanged;
+        discovery.Changed -= DevicesChanged;
+        preview.Dispose();
+        audio.Dispose();
+        discovery.Dispose();
+        lifetime.Dispose();
+    }
+}
+

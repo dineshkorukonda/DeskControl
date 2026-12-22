@@ -11,7 +11,7 @@ internal sealed class Store(string path)
         try
         {
             var value = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path));
-            if (value?.Profiles is not { Count: 3 } || value.Devices == null ||
+            if (value?.Profiles is null || value.Devices == null ||
                 value.Devices.Values.Any(p => p == null) ||
                 value.Profiles.Any(p => p == null || string.IsNullOrWhiteSpace(p.Name)))
                 throw new JsonException();
@@ -52,26 +52,34 @@ internal static class Profiles
         {
             0 => ["Echo Dot", "Echo-","Amazon Echo"],
             1 => ["EarPods"],
+            < 0 => [],
             _ => ["Speakers (Realtek", "Speakers (Intel", "Internal Speakers"]
         });
         var input = Resolve(audio.Where(e => e.Input && e.Available), profile.InputId, index switch
         {
             0 => Webcam,
             1 => ["EarPods", .. Webcam],
+            < 0 => [],
             _ => ["Microphone Array", "Internal Microphone"]
         });
         var preferred = string.IsNullOrWhiteSpace(profile.CameraId)
-            ? cameras.FirstOrDefault(c => index == 2 ? !c.External :
+            ? index < 0 ? null : cameras.FirstOrDefault(c => index == 2 ? !c.External :
                 Webcam.Any(term => c.Name.Contains(term,StringComparison.OrdinalIgnoreCase)) && c.External)
             : cameras.FirstOrDefault(c => c.Id == profile.CameraId);
 
         void TryPart(string part, string? id, Action<string> apply)
         {
+            if (id == null && index < 0 && string.IsNullOrWhiteSpace(part switch
+            {
+                "output" => profile.OutputId, "microphone" => profile.InputId, _ => profile.CameraId
+            })) return;
             if (id == null) { problems.Add(part + " unavailable"); return; }
             try { apply(id); }
             catch (Exception ex) { problems.Add(part + " failed (" + ex.Message + ")"); }
         }
 
+        if (index < 0 && string.IsNullOrWhiteSpace(profile.OutputId) && string.IsNullOrWhiteSpace(profile.InputId)
+            && string.IsNullOrWhiteSpace(profile.CameraId)) return "Assign a device to this profile first.";
         TryPart("output", output?.Id, id =>
         {
             select(id);
@@ -82,3 +90,5 @@ internal static class Profiles
         return profile.Name + (problems.Count == 0 ? " applied" : " · " + string.Join(", ", problems));
     }
 }
+
+

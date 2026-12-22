@@ -49,6 +49,16 @@ public class ProfileTests
     }
 
     [Fact]
+    public void CustomMicOnlyLeavesOtherDevicesAlone()
+    {
+        var p = new Profile { Name="Voice", InputId="mic" };
+        var calls = new List<string>();
+        Profiles.Run(p, -1, [Device("mic","Logitech",true), Device("out","Speakers (Realtek)")],
+            [new("camera","Logitech",true)], calls.Add, (_,_) => { }, calls.Add);
+        Assert.Equal(["mic"], calls);
+    }
+
+    [Fact]
     public void SettingsRoundTripAndCorruptionRecovery()
     {
         var path = Path.GetTempFileName();
@@ -56,9 +66,14 @@ public class ProfileTests
         {
             var store = new Store(path);
             var config = new Settings();
+            config.Profiles.Add(new Profile { Name="Studio" });
+            config.Profiles.RemoveAt(1);
+            config.Profiles.Add(new Profile { Name="Night" });
             config.Profiles[0].OutputId = "persistent";
             config.Devices["abc"] = new(){ Alias="Desk", Hidden=true };
             store.Write(config);
+            Assert.Equal(4,store.Read().Profiles.Count);
+            Assert.Equal(2,store.Read().Profiles[1].Preset);
             Assert.Equal("persistent",store.Read().Profiles[0].OutputId);
             Assert.Equal("Desk",store.Read().Devices["abc"].Alias);
             File.WriteAllText(path, "{");
@@ -68,4 +83,6 @@ public class ProfileTests
         finally { File.Delete(path); File.Delete(path + ".invalid"); }
     }
 }
+
+
 

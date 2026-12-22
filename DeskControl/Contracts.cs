@@ -23,6 +23,7 @@ public class Preference
 public class Profile
 {
     public string Name { get; set; } = "";
+    public int Preset { get; set; } = -1;
     public string? OutputId { get; set; }
     public string? InputId { get; set; }
     public string? CameraId { get; set; }
@@ -40,7 +41,7 @@ public class Settings
     public int LowBattery { get; set; } = 20;
     public int RefreshMinutes { get; set; } = 10;
     public Dictionary<string,Preference> Devices { get; set; } = new();
-    public List<Profile> Profiles { get; set; } = [new(){ Name="Work" },new(){ Name="Meeting" },new(){ Name="Laptop" }];
+    public List<Profile> Profiles { get; set; } = [new(){ Name="Work", Preset=0 },new(){ Name="Meeting", Preset=1 },new(){ Name="Laptop", Preset=2 }];
 }
 public interface IAudio : IDisposable
 {
@@ -83,3 +84,4 @@ public interface IDesk
     Task StartAsync(string cameraId, Action<BitmapSource> frame);
     void Stop();
 }
+
