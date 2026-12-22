@@ -27,6 +27,20 @@ internal static class Program
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            // A tray session can stay idle for hours after a burst of WPF allocations.
+            // Collect once after the last window closes, never on a polling interval.
+            var idle = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(5)
+            };
+            app.Activated += (_, _) => idle.Stop();
+            app.Deactivated += (_, _) => idle.Start();
+            idle.Tick += (_, _) =>
+            {
+                idle.Stop();
+                if (app.Windows.Count == 0 && GC.GetTotalMemory(false) >= 8 * 1024 * 1024)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            };
             using var openEvent = new EventWaitHandle(false,EventResetMode.AutoReset,prefix + "Open");
             using var exitEvent = new EventWaitHandle(false,EventResetMode.AutoReset,prefix + "Exit");
             using var desk = new Desk(new Store(Path.Combine(folder,"settings.json")), new AudioService(), new Preview(), new Discovery());
@@ -75,7 +89,7 @@ internal sealed class Shortcuts : IDisposable
 {
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hwnd, int id);
-    private readonly HwndSource source = new(new HwndSourceParameters("DeskControl.Hotkeys") { ParentWindow = -3 });
+    private HwndSource? source;
     private readonly Dictionary<int, Profile> registered = new();
     private readonly Desk desk;
     private readonly Action<string> alert;
@@ -84,7 +98,6 @@ internal sealed class Shortcuts : IDisposable
     {
         this.desk = desk;
         this.alert = alert;
-        source.AddHook(Receive);
     }
 
     private nint Receive(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -92,7 +105,7 @@ internal sealed class Shortcuts : IDisposable
         if (msg == 0x0312 && registered.TryGetValue((int)wParam, out var profile))
         {
             handled = true;
-            source.Dispatcher.InvokeAsync(() => desk.Apply(profile));
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(() => desk.Apply(profile));
         }
         return 0;
     }
@@ -108,7 +121,17 @@ internal sealed class Shortcuts : IDisposable
         catch (Exception e) { alert("Startup setting unavailable. " + e.Message); }
 
         Clear();
-        if (desk.Modules?.Options.CoreEnabled == false) return;
+        if (desk.Modules?.Options.CoreEnabled == false ||
+            !desk.Config.Profiles.Any(p => !string.IsNullOrWhiteSpace(p.Shortcut)))
+        {
+            ReleaseSource();
+            return;
+        }
+        if (source == null)
+        {
+            source = new HwndSource(new HwndSourceParameters("DeskControl.Hotkeys") { ParentWindow = -3 });
+            source.AddHook(Receive);
+        }
         foreach (var profile in desk.Config.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.Shortcut)))
         {
             try
@@ -129,6 +152,7 @@ internal sealed class Shortcuts : IDisposable
 
     private void Clear()
     {
+        if (source == null) return;
         foreach (var id in registered.Keys) UnregisterHotKey(source.Handle, id);
         registered.Clear();
     }
@@ -136,7 +160,14 @@ internal sealed class Shortcuts : IDisposable
     public void Dispose()
     {
         Clear();
+        ReleaseSource();
+    }
+
+    private void ReleaseSource()
+    {
+        if (source == null) return;
         source.RemoveHook(Receive);
         source.Dispose();
+        source = null;
     }
 }

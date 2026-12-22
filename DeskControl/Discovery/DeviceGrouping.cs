@@ -22,13 +22,15 @@ internal sealed record DeviceNode(DeviceInformation Info, bool Bluetooth = false
 
     internal object? Value(string key) => Info.Properties.GetValueOrDefault(key);
     internal string Text(string key) => (Value(key) as string)?.Trim() ?? "";
-    internal string Class => Text(SetupClass);
+    // These WinRT properties marshal values on every access. Cache them for this scan only.
+    internal string Id { get; } = Info.Id;
+    internal string Class { get; } = (Info.Properties.GetValueOrDefault(SetupClass) as string)?.Trim() ?? "";
     internal string Name => Info.Name.Trim();
     internal bool IsConnected => Value(Connected) is true;
     internal Guid? PhysicalId => Value(Bluetooth ? EndpointContainer : Container) is Guid id
         && id != Guid.Empty && id != Computer ? id : null;
-    internal string Key => PhysicalId?.ToString("N") ?? Info.Id.ToUpperInvariant();
-    internal bool Bus(string bus) => Info.Id.StartsWith(bus + "\\", StringComparison.OrdinalIgnoreCase);
+    internal string Key => PhysicalId?.ToString("N") ?? Id.ToUpperInvariant();
+    internal bool Bus(string bus) => Id.StartsWith(bus + "\\", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record DeviceGroup(Peripheral Device, DeviceNode[] Nodes);
@@ -44,9 +46,9 @@ internal static class DeviceGrouping
 
         foreach (var group in nodes.GroupBy(n => n.Key))
         {
-            var members = group.OrderBy(n => n.Info.Id, StringComparer.OrdinalIgnoreCase).ToArray();
+            var members = group.OrderBy(n => n.Id, StringComparer.OrdinalIgnoreCase).ToArray();
             var bt = members.Where(n => n.Bluetooth).OrderByDescending(n => n.IsConnected).ThenByDescending(n => n.Le).FirstOrDefault();
-            var usb = members.Where(n => n.Bus("USB")).OrderBy(n => n.Info.Id.Contains("&MI_")).FirstOrDefault();
+            var usb = members.Where(n => n.Bus("USB")).OrderBy(n => n.Id.Contains("&MI_")).FirstOrDefault();
             var camera = members.FirstOrDefault(n => (n.Class == "Camera" || (n.Class == "Image" && Contains(n.Name, "cam")))
                 && (n.Bus("USB") || n.Bus("ACPI") || n.Bus("PCI")));
             var monitor = members.FirstOrDefault(n => n.Class == "Monitor");
@@ -57,7 +59,7 @@ internal static class DeviceGrouping
             var keyboard = members.FirstOrDefault(n => n.Class == "Keyboard" && (usb != null || n.Bus("ACPI")));
             var mouse = members.FirstOrDefault(n => n.Class == "Mouse" && usb != null);
             var hub = members.FirstOrDefault(n => n.Bus("USB") && n.Text(DeviceNode.Service).StartsWith("USBHUB", StringComparison.OrdinalIgnoreCase)
-                && !n.Info.Id.StartsWith(@"USB\ROOT_", StringComparison.OrdinalIgnoreCase));
+                && !n.Id.StartsWith(@"USB\ROOT_", StringComparison.OrdinalIgnoreCase));
             var product = usb?.Text(DeviceNode.Description) ?? "";
             var receiver = Contains(product, "receiver") || Contains(product, "2.4G") || Contains(product, "2.4 G");
 
@@ -107,10 +109,10 @@ internal static class DeviceGrouping
         }
         else if (primary.Class == "Monitor")
         {
-            if (primary.Bus("DISPLAY")) details.Add(primary.Info.Id.Split('\\')[1]);
+            if (primary.Bus("DISPLAY")) details.Add(primary.Id.Split('\\')[1]);
             if (audio) details.Add("Display audio");
         }
-        if (usb != null && Regex.Match(usb.Info.Id, @"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", RegexOptions.IgnoreCase) is { Success: true } match)
+        if (usb != null && Regex.Match(usb.Id, @"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", RegexOptions.IgnoreCase) is { Success: true } match)
             details.Add(match.Value.Replace("&", " · "));
         if (receiver) details.Add("USB receiver present");
         if (primary.Text("System.Devices.DeviceManufacturer") is { Length: > 0 } maker && !maker.StartsWith('(') && maker != "Microsoft")

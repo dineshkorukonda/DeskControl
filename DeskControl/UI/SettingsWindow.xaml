@@ -8,6 +8,7 @@
         MinWidth="720"
         MinHeight="520"
         WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
     <Window.Resources>

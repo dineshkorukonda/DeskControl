@@ -13,12 +13,14 @@ public sealed class Shell : IDisposable
     private readonly Dispatcher _dispatcher;
 
     private FlyoutWindow? _flyout;
+    private readonly FlyoutSessionState _flyoutSession = new();
     private TrayController? _tray;
     private SettingsWindow? _settingsWindow;
     private CameraPreviewWindow? _cameraWindow;
 
     private string? _lastNotification;
     private DateTime _lastNotificationUtc = DateTime.MinValue;
+    private DateTime _lastFlyoutDeactivatedUtc = DateTime.MinValue;
     private int _disposed;
 
     public Shell(IDesk desk, Action exit)
@@ -49,6 +51,7 @@ public sealed class Shell : IDisposable
         _tray = new TrayController(
             _desk,
             () => _flyout,
+            () => _lastFlyoutDeactivatedUtc,
             Open,
             OpenSettingsWindow,
             _exit);
@@ -56,13 +59,36 @@ public sealed class Shell : IDisposable
 
     private FlyoutWindow EnsureFlyout()
     {
-        return _flyout ??= new FlyoutWindow(
+        if (_flyout is { IsClosing: false, IsClosed: false })
+            return _flyout;
+
+        if (_flyout is not null)
+        {
+            _flyout.Closed -= OnFlyoutClosed;
+            _flyout = null;
+        }
+
+        var flyout = new FlyoutWindow(
             _desk,
             OpenSettingsWindow,
             OpenLargerCameraWindow,
             Notify,
             _exit,
-            onWillStartCamera: () => _cameraWindow?.StopPreviewImmediate());
+            onWillStartCamera: () => _cameraWindow?.StopPreviewImmediate(),
+            onDeactivated: utc => _lastFlyoutDeactivatedUtc = utc,
+            sessionState: _flyoutSession);
+
+        flyout.Closed += OnFlyoutClosed;
+        _flyout = flyout;
+        return flyout;
+    }
+
+    private void OnFlyoutClosed(object? sender, EventArgs e)
+    {
+        if (sender is FlyoutWindow flyout)
+            flyout.Closed -= OnFlyoutClosed;
+        if (ReferenceEquals(_flyout, sender))
+            _flyout = null;
     }
 
     public void Open()
@@ -117,13 +143,19 @@ public sealed class Shell : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
 
-        if (_settingsWindow is { IsLoaded: true })
+        if (_settingsWindow is { IsLoaded: true, IsClosing: false, IsClosed: false })
         {
             _settingsWindow.ReloadAll();
             if (_settingsWindow.WindowState == WindowState.Minimized)
                 _settingsWindow.WindowState = WindowState.Normal;
             _settingsWindow.Activate();
             return;
+        }
+
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Closed -= OnSettingsWindowClosed;
+            _settingsWindow = null;
         }
 
         _settingsWindow = new SettingsWindow(
@@ -138,9 +170,17 @@ public sealed class Shell : IDisposable
             onThemeChanged: ApplyThemeAll,
             notify: Notify);
 
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Closed += OnSettingsWindowClosed;
         _settingsWindow.Show();
         _settingsWindow.Activate();
+    }
+
+    private void OnSettingsWindowClosed(object? sender, EventArgs e)
+    {
+        if (sender is SettingsWindow window)
+            window.Closed -= OnSettingsWindowClosed;
+        if (ReferenceEquals(_settingsWindow, sender))
+            _settingsWindow = null;
     }
 
     private void OpenLargerCameraWindow(string? cameraId, bool startImmediately)
@@ -149,7 +189,7 @@ public sealed class Shell : IDisposable
 
         _flyout?.StopCameraImmediate();
 
-        if (_cameraWindow is { IsLoaded: true })
+        if (_cameraWindow is { IsLoaded: true, IsClosing: false, IsClosed: false })
         {
             if (_cameraWindow.WindowState == WindowState.Minimized)
                 _cameraWindow.WindowState = WindowState.Normal;
@@ -158,15 +198,29 @@ public sealed class Shell : IDisposable
             return;
         }
 
+        if (_cameraWindow is not null)
+        {
+            _cameraWindow.Closed -= OnCameraWindowClosed;
+            _cameraWindow = null;
+        }
+
         _cameraWindow = new CameraPreviewWindow(
             _desk,
             Notify,
             onWillStartCamera: () => _flyout?.StopCameraImmediate());
 
-        _cameraWindow.Closed += (_, _) => _cameraWindow = null;
+        _cameraWindow.Closed += OnCameraWindowClosed;
         _cameraWindow.Show();
         _cameraWindow.Activate();
         _cameraWindow.SelectCamera(cameraId, startImmediately);
+    }
+
+    private void OnCameraWindowClosed(object? sender, EventArgs e)
+    {
+        if (sender is CameraPreviewWindow window)
+            window.Closed -= OnCameraWindowClosed;
+        if (ReferenceEquals(_cameraWindow, sender))
+            _cameraWindow = null;
     }
 
     private void ApplyThemeAll()
@@ -291,15 +345,30 @@ public sealed class Shell : IDisposable
         try { _desk.StopMeter(); } catch { }
         try { _desk.Stop(); } catch { }
 
-        _cameraWindow?.StopPreviewImmediate();
-        _cameraWindow?.Close();
+        var cameraWindow = _cameraWindow;
         _cameraWindow = null;
+        if (cameraWindow is not null)
+        {
+            cameraWindow.Closed -= OnCameraWindowClosed;
+            cameraWindow.StopPreviewImmediate();
+            cameraWindow.Close();
+        }
 
-        _settingsWindow?.Close();
+        var settingsWindow = _settingsWindow;
         _settingsWindow = null;
+        if (settingsWindow is not null)
+        {
+            settingsWindow.Closed -= OnSettingsWindowClosed;
+            settingsWindow.Close();
+        }
 
-        _flyout?.ForceClose();
+        var flyout = _flyout;
         _flyout = null;
+        if (flyout is not null)
+        {
+            flyout.Closed -= OnFlyoutClosed;
+            flyout.ForceClose();
+        }
 
         _tray?.Dispose();
         _tray = null;

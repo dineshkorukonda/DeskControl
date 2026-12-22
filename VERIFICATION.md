@@ -1,3 +1,9 @@
+# Verification for 0.6.1
+
+- Windows UI Automation invoked the visible notification icon to open and dismiss the panel. The panel and Settings had an owner and no WS_EX_APPWINDOW flag. Repeated tray toggles, minimize and close left no visible DeskControl windows. Settings and module preference file hashes were unchanged.
+- The panel test uses mock media, verifies all three windows opt out of taskbar buttons and checks that closing releases the panel, preserves expanded sections and does not resume a camera session. The preview minimize test waits for queued teardown.
+- For a reproducible comparison, start with --tray, measure Windows Process Working Set - Private after nine seconds, open the panel once, close it and measure again after ten seconds. Measure the transparency helper separately. WPF and UI Automation can retain shared runtime pages after first use.
+
 # Verification for 0.6.0
 
 - Simulated side buttons 5 and 4 through the restored mouse profile. Windows switched the two displays together to Desktop 2 and back to Desktop 1. No physical button press was tested.

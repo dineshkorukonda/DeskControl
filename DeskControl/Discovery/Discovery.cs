@@ -91,7 +91,7 @@ public sealed class Discovery : IDiscovery
             await _scan.WaitAsync(linked.Token).ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => CollectAsync(linked.Token), linked.Token).ConfigureAwait(false);
+                return await CollectAsync(linked.Token).ConfigureAwait(false);
             }
             finally { _scan.Release(); }
         }

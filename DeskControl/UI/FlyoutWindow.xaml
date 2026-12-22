@@ -10,7 +10,7 @@
         Background="{DynamicResource ShellBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         ResizeMode="CanMinimize"
-        ShowInTaskbar="True">
+        ShowInTaskbar="False">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0"
                       CornerRadius="0"
@@ -140,7 +140,7 @@
                                 Style="{StaticResource FluentGhostButtonStyle}"
                                 Width="28" Height="28"
                                 AutomationProperties.Name="Close"
-                                ToolTip="Minimize to taskbar"
+                                ToolTip="Close"
                                 Click="CloseButton_Click">
                             <Path Width="10" Height="10" Stretch="Uniform"
                                   Stroke="{DynamicResource TextSecondaryBrush}"

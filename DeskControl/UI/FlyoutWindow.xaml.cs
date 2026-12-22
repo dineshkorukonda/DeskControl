@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,6 +12,20 @@ using System.Windows.Threading;
 
 namespace DeskControl.UI;
 
+internal sealed class FlyoutSessionState
+{
+    public bool HasUserPosition { get; set; }
+    public double? PhysicalLeft { get; set; }
+    public double? PhysicalTop { get; set; }
+    public bool IsOutputChooserExpanded { get; set; }
+    public bool IsInputChooserExpanded { get; set; }
+    public bool ShowUnavailableOutputs { get; set; }
+    public bool ShowUnavailableInputs { get; set; }
+    public bool IsCameraExpanded { get; set; }
+    public bool IsPeripheralsExpanded { get; set; }
+    public HashSet<string> ExpandedDevices { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 internal partial class FlyoutWindow : Window
 {
     private readonly IDesk _desk;
@@ -19,6 +34,8 @@ internal partial class FlyoutWindow : Window
     private readonly Action<string> _notify;
     private readonly Action _exit;
     private readonly Action? _onWillStartCamera;
+    private readonly Action<DateTime>? _onDeactivated;
+    private readonly FlyoutSessionState _session;
 
     private readonly DispatcherTimer _micTimer;
     private readonly DispatcherTimer _toastTimer;
@@ -41,15 +58,21 @@ internal partial class FlyoutWindow : Window
     private int _cameraSessionToken;
     private BitmapSource? _pendingFrame;
     private int _frameDispatchQueued;
-    private bool _allowRealClose;
+    private bool _isClosing;
+    private bool _isClosed;
+    private bool _cleanedUp;
     private bool _hasPositionedOnce;
     private bool _userMovedWindow;
+    private bool _pendingSavedPositionRestore;
+    private bool _skipNextOpenRefresh;
     private bool _anchoredBottom;
-    private bool _wasMinimized;
     private bool _isAdjustingBounds;
     private DateTime _toastExpiresUtc = DateTime.MinValue;
 
     private sealed record CameraChoice(string Id, string Label);
+
+    internal bool IsClosing => _isClosing;
+    internal bool IsClosed => _isClosed;
 
     public DateTime LastDeactivatedUtc { get; private set; } = DateTime.MinValue;
 
@@ -59,7 +82,9 @@ internal partial class FlyoutWindow : Window
         Action<string?, bool> openLargerCamera,
         Action<string> notify,
         Action exit,
-        Action? onWillStartCamera = null)
+        Action? onWillStartCamera = null,
+        Action<DateTime>? onDeactivated = null,
+        FlyoutSessionState? sessionState = null)
     {
         _desk = desk;
         _openSettings = openSettings;
@@ -67,6 +92,8 @@ internal partial class FlyoutWindow : Window
         _notify = notify;
         _exit = exit;
         _onWillStartCamera = onWillStartCamera;
+        _onDeactivated = onDeactivated;
+        _session = sessionState ?? new FlyoutSessionState();
 
         _isUpdatingUi = true;
         ThemeManager.EnsureStylesLoaded(Resources);
@@ -80,22 +107,29 @@ internal partial class FlyoutWindow : Window
         _micTimer.Tick += MicTimer_Tick;
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        _toastTimer.Tick += (_, _) =>
-        {
-            _toastTimer.Stop();
-            if (DateTime.UtcNow >= _toastExpiresUtc)
-                ToastBanner.Visibility = Visibility.Collapsed;
-        };
+        _toastTimer.Tick += ToastTimer_Tick;
 
-        SourceInitialized += (_, _) => ApplyChrome();
+        SourceInitialized += OnSourceInitialized;
         StateChanged += OnWindowStateChanged;
         SizeChanged += OnWindowSizeChanged;
         Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Closing += OnWindowClosing;
+        Closed += OnWindowClosed;
 
+        RestoreSessionState();
         ApplyTheme(ThemeManager.ResolveIsDark(_desk.Config.Theme));
         RefreshAll();
+        _skipNextOpenRefresh = true;
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e) => ApplyChrome();
+
+    private void ToastTimer_Tick(object? sender, EventArgs e)
+    {
+        _toastTimer.Stop();
+        if (!_isClosing && !_isClosed && DateTime.UtcNow >= _toastExpiresUtc)
+            ToastBanner.Visibility = Visibility.Collapsed;
     }
 
     public void ApplyTheme(bool isDark)
@@ -112,15 +146,28 @@ internal partial class FlyoutWindow : Window
 
     public void OpenFlyout()
     {
-        Topmost = _desk.Config.Topmost;
-        RefreshAll();
+        if (_isClosing || _isClosed) return;
 
-        var placement = NativeMethods.GetMonitorAtCursor();
+        if (_skipNextOpenRefresh && !IsVisible)
+        {
+            _skipNextOpenRefresh = false;
+            Topmost = _desk.Config.Topmost;
+        }
+        else
+        {
+            _skipNextOpenRefresh = false;
+            RefreshAll();
+        }
+
+        var placement = GetInitialPlacementForOpen();
         MaxHeight = Math.Max(320, placement.WorkAreaDip.Height - 24);
 
         if (!IsVisible)
         {
-            PositionOnMonitor(placement);
+            if (_pendingSavedPositionRestore)
+                PositionRestoredWindow(placement);
+            else
+                PositionOnMonitor(placement);
             _hasPositionedOnce = true;
             Show();
         }
@@ -128,6 +175,10 @@ internal partial class FlyoutWindow : Window
         {
             PositionOnMonitor(placement);
             _hasPositionedOnce = true;
+        }
+        else
+        {
+            ClampToWorkArea(NativeMethods.GetMonitorForWindow(this));
         }
 
         if (WindowState == WindowState.Minimized)
@@ -139,38 +190,65 @@ internal partial class FlyoutWindow : Window
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            if (_isClosing || _isClosed || !IsVisible || WindowState == WindowState.Minimized) return;
             var actualPlacement = NativeMethods.GetMonitorForWindow(this);
             MaxHeight = Math.Max(320, actualPlacement.WorkAreaDip.Height - 24);
             UpdateLayout();
             if (!_userMovedWindow)
+            {
                 PositionOnMonitor(actualPlacement);
+            }
             else
+            {
+                if (_pendingSavedPositionRestore &&
+                    _session.PhysicalLeft.HasValue &&
+                    _session.PhysicalTop.HasValue &&
+                    actualPlacement.ScaleX > 0 &&
+                    actualPlacement.ScaleY > 0)
+                {
+                    _pendingSavedPositionRestore = false;
+                    ApplyDipPosition(
+                        _session.PhysicalLeft.Value / actualPlacement.ScaleX,
+                        _session.PhysicalTop.Value / actualPlacement.ScaleY,
+                        actualPlacement);
+                }
+
                 ClampToWorkArea(actualPlacement);
+                SaveCurrentPhysicalPosition();
+            }
         });
     }
 
     public void Dismiss()
     {
-        StopMicMeterImmediate();
-        StopCameraImmediate();
+        if (_isClosing || _isClosed)
+            return;
 
-        if (IsVisible && WindowState != WindowState.Minimized)
-            WindowState = WindowState.Minimized;
+        SaveSessionState();
+        _isClosing = true;
+        StopMediaAndTimers(updateUi: false);
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException)
+        {
+            Cleanup();
+        }
     }
 
-    public void ForceClose()
+    public void ForceClose() => Dismiss();
+
+    private void StopMediaAndTimers(bool updateUi)
     {
-        _allowRealClose = true;
         _toastTimer.Stop();
-        StopMicMeterImmediate();
-        StopCameraImmediate();
-        Close();
+        StopMicMeterImmediate(updateUi);
+        StopCameraImmediate(syncSelector: updateUi, updateUi: updateUi);
     }
 
     public void ShowToast(string message)
     {
-        if (string.IsNullOrWhiteSpace(message)) return;
+        if (_isClosing || _isClosed || string.IsNullOrWhiteSpace(message)) return;
         ToastText.Text = message;
         ToastBanner.Visibility = Visibility.Visible;
         _toastExpiresUtc = DateTime.UtcNow.AddSeconds(3.9);
@@ -178,9 +256,9 @@ internal partial class FlyoutWindow : Window
         _toastTimer.Start();
     }
 
-    public void StopCameraImmediate() => StopCameraImmediate(syncSelector: true);
+    public void StopCameraImmediate() => StopCameraImmediate(syncSelector: true, updateUi: true);
 
-    private void StopCameraImmediate(bool syncSelector)
+    private void StopCameraImmediate(bool syncSelector, bool updateUi = true)
     {
         unchecked { _cameraSessionToken++; }
         bool wasActive = _isCameraStreaming || _isCameraStarting;
@@ -202,12 +280,17 @@ internal partial class FlyoutWindow : Window
             }
         }
 
-        if (syncSelector)
-            SyncIdleCameraSelection();
-        UpdateCameraOverlay();
+        if (updateUi && !_isClosing && !_isClosed)
+        {
+            if (syncSelector)
+                SyncIdleCameraSelection();
+            UpdateCameraOverlay();
+        }
     }
 
-    public void StopMicMeterImmediate()
+    public void StopMicMeterImmediate() => StopMicMeterImmediate(updateUi: true);
+
+    private void StopMicMeterImmediate(bool updateUi)
     {
         bool wasTesting = _isMicTesting;
         _isMicTesting = false;
@@ -227,10 +310,13 @@ internal partial class FlyoutWindow : Window
             }
         }
 
-        MicMeterPanel.Visibility = Visibility.Collapsed;
-        MicMeterFill.Width = 0;
-        MicMeterValueText.Text = "0%";
-        MicTestButton.Content = "Test Mic";
+        if (updateUi && !_isClosing && !_isClosed)
+        {
+            MicMeterPanel.Visibility = Visibility.Collapsed;
+            MicMeterFill.Width = 0;
+            MicMeterValueText.Text = "0%";
+            MicTestButton.Content = "Test Mic";
+        }
     }
 
     public void RefreshAll()
@@ -259,6 +345,7 @@ internal partial class FlyoutWindow : Window
 
             BuildProfiles();
             BuildAudio();
+            SyncSectionExpandChrome();
             RefreshCameraControls();
             BuildPeripherals();
         }
@@ -266,6 +353,141 @@ internal partial class FlyoutWindow : Window
         {
             _isUpdatingUi = false;
         }
+    }
+
+    private void SyncSectionExpandChrome()
+    {
+        CameraBodyPanel.Visibility = _isCameraExpanded ? Visibility.Visible : Visibility.Collapsed;
+        CameraChevronIcon.Data = _isCameraExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+        PeripheralsBodyPanel.Visibility = _isPeripheralsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        PeripheralsChevronIcon.Data = _isPeripheralsExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+    }
+
+    private void RestoreSessionState()
+    {
+        _userMovedWindow = _session.HasUserPosition;
+        _pendingSavedPositionRestore = _session.HasUserPosition &&
+            _session.PhysicalLeft.HasValue &&
+            _session.PhysicalTop.HasValue;
+        _isOutputChooserExpanded = _session.IsOutputChooserExpanded;
+        _isInputChooserExpanded = _session.IsInputChooserExpanded;
+        _showUnavailableOutputs = _session.ShowUnavailableOutputs;
+        _showUnavailableInputs = _session.ShowUnavailableInputs;
+        _isCameraExpanded = _session.IsCameraExpanded;
+        _isPeripheralsExpanded = _session.IsPeripheralsExpanded;
+
+        _expandedDevices.Clear();
+        foreach (var id in _session.ExpandedDevices)
+            _expandedDevices.Add(id);
+    }
+
+    private void SaveSessionState()
+    {
+        if (_cleanedUp || _isClosed)
+            return;
+
+        _session.HasUserPosition = _userMovedWindow;
+        if (_userMovedWindow)
+            SaveCurrentPhysicalPosition();
+
+        _session.IsOutputChooserExpanded = _isOutputChooserExpanded;
+        _session.IsInputChooserExpanded = _isInputChooserExpanded;
+        _session.ShowUnavailableOutputs = _showUnavailableOutputs;
+        _session.ShowUnavailableInputs = _showUnavailableInputs;
+        _session.IsCameraExpanded = _isCameraExpanded;
+        _session.IsPeripheralsExpanded = _isPeripheralsExpanded;
+
+        _session.ExpandedDevices.Clear();
+        foreach (var id in _expandedDevices)
+            _session.ExpandedDevices.Add(id);
+    }
+
+    private void SaveCurrentPhysicalPosition()
+    {
+        if (_isClosed || !IsVisible || WindowState != WindowState.Normal || Left <= -30000 || Top <= -30000)
+            return;
+
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target &&
+            target.TransformToDevice.M11 > 0 &&
+            target.TransformToDevice.M22 > 0)
+        {
+            _session.PhysicalLeft = Left * target.TransformToDevice.M11;
+            _session.PhysicalTop = Top * target.TransformToDevice.M22;
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+        _session.PhysicalLeft = Left * scaleX;
+        _session.PhysicalTop = Top * scaleY;
+    }
+
+    private NativeMethods.MonitorPlacement GetInitialPlacementForOpen()
+    {
+        if (!_pendingSavedPositionRestore ||
+            !_session.PhysicalLeft.HasValue ||
+            !_session.PhysicalTop.HasValue)
+        {
+            return NativeMethods.GetMonitorAtCursor();
+        }
+
+        var pt = new NativeMethods.PointNative
+        {
+            X = (int)Math.Round(_session.PhysicalLeft.Value),
+            Y = (int)Math.Round(_session.PhysicalTop.Value)
+        };
+        var hMon = NativeMethods.MonitorFromPoint(pt, NativeMethods.MonitorDefaultToNearest);
+        var info = new NativeMethods.MonitorInfoNative
+        {
+            Size = Marshal.SizeOf<NativeMethods.MonitorInfoNative>()
+        };
+        if (hMon == IntPtr.Zero || !NativeMethods.GetMonitorInfo(hMon, ref info))
+            return NativeMethods.GetMonitorAtCursor();
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+
+        var workDip = new Rect(
+            info.Work.Left / scaleX,
+            info.Work.Top / scaleY,
+            (info.Work.Right - info.Work.Left) / scaleX,
+            (info.Work.Bottom - info.Work.Top) / scaleY);
+        var monitorDip = new Rect(
+            info.Monitor.Left / scaleX,
+            info.Monitor.Top / scaleY,
+            (info.Monitor.Right - info.Monitor.Left) / scaleX,
+            (info.Monitor.Bottom - info.Monitor.Top) / scaleY);
+        return new NativeMethods.MonitorPlacement(
+            workDip,
+            monitorDip,
+            new Point(pt.X / scaleX, pt.Y / scaleY),
+            scaleX,
+            scaleY);
+    }
+
+    private void PositionRestoredWindow(NativeMethods.MonitorPlacement p)
+    {
+        if (!_session.PhysicalLeft.HasValue || !_session.PhysicalTop.HasValue)
+        {
+            PositionOnMonitor(p);
+            return;
+        }
+
+        var work = p.WorkAreaDip;
+        double w = Width;
+        double h = ActualHeight > 10 ? ActualHeight : Math.Min(540, MaxHeight);
+        h = Math.Min(h, Math.Max(200, work.Height - 24));
+        const double margin = 12.0;
+
+        double maxLeft = Math.Max(work.Left + margin, work.Right - w - margin);
+        double maxTop = Math.Max(work.Top + margin, work.Bottom - h - margin);
+
+        double desiredLeft = _session.PhysicalLeft.Value / (p.ScaleX > 0 ? p.ScaleX : 1.0);
+        double desiredTop = _session.PhysicalTop.Value / (p.ScaleY > 0 ? p.ScaleY : 1.0);
+        Left = Math.Clamp(desiredLeft, work.Left + margin, maxLeft);
+        Top = Math.Clamp(desiredTop, work.Top + margin, maxTop);
     }
 
     private void PositionOnMonitor(NativeMethods.MonitorPlacement p)
@@ -352,6 +574,8 @@ internal partial class FlyoutWindow : Window
             else
             {
                 ClampToWorkArea(p, h);
+                if (_userMovedWindow)
+                    SaveCurrentPhysicalPosition();
             }
         }
         finally
@@ -900,7 +1124,7 @@ internal partial class FlyoutWindow : Window
         {
             await _desk.StartAsync(choice.Id, frame => OnCameraFrameReceived(frame, token));
 
-            if (token != _cameraSessionToken)
+            if (token != _cameraSessionToken || _isClosing || _isClosed)
                 return;
 
             _isCameraStarting = false;
@@ -909,7 +1133,7 @@ internal partial class FlyoutWindow : Window
         }
         catch (Exception ex)
         {
-            if (token != _cameraSessionToken) return;
+            if (token != _cameraSessionToken || _isClosing || _isClosed) return;
             _isCameraStarting = false;
             _isCameraStreaming = false;
             _activeCameraId = null;
@@ -921,7 +1145,7 @@ internal partial class FlyoutWindow : Window
 
     private void OnCameraFrameReceived(BitmapSource frame, int token)
     {
-        if (frame is null || token != _cameraSessionToken) return;
+        if (frame is null || token != _cameraSessionToken || _isClosing || _isClosed) return;
 
         Volatile.Write(ref _pendingFrame, frame);
         if (Interlocked.Exchange(ref _frameDispatchQueued, 1) == 0)
@@ -929,7 +1153,7 @@ internal partial class FlyoutWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             {
                 Interlocked.Exchange(ref _frameDispatchQueued, 0);
-                if (token != _cameraSessionToken || !_isCameraStreaming || !IsVisible || WindowState == WindowState.Minimized)
+                if (token != _cameraSessionToken || _isClosing || _isClosed || !_isCameraStreaming || !IsVisible || WindowState == WindowState.Minimized)
                 {
                     Interlocked.Exchange(ref _pendingFrame, null);
                     return;
@@ -1236,7 +1460,10 @@ internal partial class FlyoutWindow : Window
             return;
 
         _userMovedWindow = true;
+        _pendingSavedPositionRestore = false;
+        _session.HasUserPosition = true;
         DragMove();
+        SaveCurrentPhysicalPosition();
     }
 
     private static ButtonBase? FindAncestorButton(DependencyObject? current)
@@ -1358,7 +1585,7 @@ internal partial class FlyoutWindow : Window
 
     private void MicTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isMicTesting || !IsVisible || WindowState == WindowState.Minimized || string.IsNullOrWhiteSpace(_testingMicId))
+        if (_isClosing || _isClosed || !_isMicTesting || !IsVisible || WindowState == WindowState.Minimized || string.IsNullOrWhiteSpace(_testingMicId))
         {
             StopMicMeterImmediate();
             return;
@@ -1396,8 +1623,7 @@ internal partial class FlyoutWindow : Window
     private void CameraExpandButton_Click(object sender, RoutedEventArgs e)
     {
         _isCameraExpanded = !_isCameraExpanded;
-        CameraBodyPanel.Visibility = _isCameraExpanded ? Visibility.Visible : Visibility.Collapsed;
-        CameraChevronIcon.Data = _isCameraExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+        SyncSectionExpandChrome();
 
         if (!_isCameraExpanded)
             StopCameraImmediate();
@@ -1406,8 +1632,7 @@ internal partial class FlyoutWindow : Window
     private void PeripheralsExpandButton_Click(object sender, RoutedEventArgs e)
     {
         _isPeripheralsExpanded = !_isPeripheralsExpanded;
-        PeripheralsBodyPanel.Visibility = _isPeripheralsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        PeripheralsChevronIcon.Data = _isPeripheralsExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+        SyncSectionExpandChrome();
         BuildPeripherals();
     }
 
@@ -1467,26 +1692,20 @@ internal partial class FlyoutWindow : Window
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
+        if (_isClosing || _isClosed)
+            return;
+
         if (WindowState == WindowState.Minimized)
-        {
-            _wasMinimized = true;
-            StopMicMeterImmediate();
-            StopCameraImmediate();
-        }
-        else if (WindowState == WindowState.Normal && _wasMinimized)
-        {
-            _wasMinimized = false;
-            if (IsVisible)
-            {
-                Topmost = _desk.Config.Topmost;
-                RefreshAll();
-            }
-        }
+            Dismiss();
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
+        if (_isClosing || _isClosed)
+            return;
+
         LastDeactivatedUtc = DateTime.UtcNow;
+        _onDeactivated?.Invoke(LastDeactivatedUtc);
         Dismiss();
     }
 
@@ -1501,13 +1720,44 @@ internal partial class FlyoutWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        StopMicMeterImmediate();
-        StopCameraImmediate();
-        if (!_allowRealClose)
-        {
-            e.Cancel = true;
-            if (WindowState != WindowState.Minimized)
-                WindowState = WindowState.Minimized;
-        }
+        SaveSessionState();
+        _isClosing = true;
+        StopMediaAndTimers(updateUi: false);
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _isClosing = true;
+        _isClosed = true;
+        Cleanup();
+    }
+
+    private void Cleanup()
+    {
+        if (_cleanedUp)
+            return;
+        _cleanedUp = true;
+
+        StopMediaAndTimers(updateUi: false);
+
+        _micTimer.Tick -= MicTimer_Tick;
+        _toastTimer.Tick -= ToastTimer_Tick;
+
+        SourceInitialized -= OnSourceInitialized;
+        StateChanged -= OnWindowStateChanged;
+        SizeChanged -= OnWindowSizeChanged;
+        Deactivated -= OnWindowDeactivated;
+        PreviewKeyDown -= OnWindowPreviewKeyDown;
+        Closing -= OnWindowClosing;
+        Closed -= OnWindowClosed;
+
+        ProfilesPanel.Children.Clear();
+        OutputEndpointsStack.Children.Clear();
+        InputEndpointsStack.Children.Clear();
+        DevicesStack.Children.Clear();
+        CameraSelector.ItemsSource = null;
+        CameraPreviewImage.Source = null;
+        Icon = null;
+        _expandedDevices.Clear();
     }
 }

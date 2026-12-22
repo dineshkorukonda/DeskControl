@@ -4,11 +4,11 @@ A compact Windows 11 taskbar and tray utility for workstation audio, local video
 
 ## Run
 
-**Upgrading** — Exit the old tray app before replacing its files. Launch the new executable once from its permanent location so Windows updates the sign-in path. Windows handles virtual desktops and mouse mappings. The first launch imports Core and taskbar preferences and attempts to restore any still-minimized windows from an interrupted session.
+**Upgrading** - Exit the old tray app before replacing its files. Launch the new executable once from its permanent location so Windows updates the sign-in path. Windows handles virtual desktops and mouse mappings. The first launch imports Core and taskbar preferences and attempts to restore any still-minimized windows from an interrupted session.
 
 Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/DeskControl/releases). Extract **all** files to a permanent folder and run **DeskControl.exe**. Windows 11 22H2 or newer on x64 is the target. The runtime is included. The executable is unsigned.
 
-- Open DeskControl from Start. Click the taskbar button to restore the control panel after minimizing it. Closing the panel keeps the app running. For a permanent shortcut, right-click its taskbar button and choose **Pin to taskbar**. Right-click the tray icon for profiles, Settings, refresh or Exit.
+- Click the DeskControl icon in the notification area to open the panel. Press Escape, click outside or close it to return to the tray. Right-click the icon for profiles, Settings, refresh or Exit. The panel, Settings and camera preview do not add running app buttons to the taskbar.
 - Running the executable again opens the existing panel. Use `DeskControl.exe --tray` for a quiet launch or `DeskControl.exe --exit` to stop it. Optional sign-in launch uses tray mode.
 - Expand the current output or microphone and select an active device to change the Windows console, multimedia and communications defaults. Applications can keep their own routes. Use the speaker or mic button to mute and the slider to adjust level.
 - For Echo Dot, open Bluetooth settings from the panel, connect the speaker in Windows, then choose its active endpoint or apply Work. If the device has a custom name, assign its endpoint in Settings once.

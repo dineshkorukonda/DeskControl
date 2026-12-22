@@ -21,6 +21,11 @@ internal partial class SettingsWindow : Window
     private int _uiUpdateDepth;
     private bool _isUpdatingUi => _uiUpdateDepth > 0;
     private bool _closedViaDone;
+    private bool _isClosing;
+    private bool _isClosed;
+
+    internal bool IsClosing => _isClosing;
+    internal bool IsClosed => _isClosed;
 
     private void RunUiUpdate(Action action)
     {
@@ -58,11 +63,19 @@ internal partial class SettingsWindow : Window
         });
 
         PreviewKeyDown += OnWindowPreviewKeyDown;
+        StateChanged += OnWindowStateChanged;
         Closing += OnWindowClosing;
-        SourceInitialized += (_, _) => ApplyChrome();
+        Closed += OnWindowClosed;
+        SourceInitialized += OnSourceInitialized;
 
         ApplyTheme(ThemeManager.ResolveIsDark(_desk.Config.Theme));
         ReloadAll();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        NativeMethods.DisableMinimizeBox(this);
+        ApplyChrome();
     }
 
     public void ApplyTheme(bool isDark)
@@ -1664,22 +1677,61 @@ internal partial class SettingsWindow : Window
         }
     }
 
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (IsVisible && WindowState == WindowState.Minimized && !_isClosing && !_isClosed)
+        {
+            _isClosing = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_isClosed)
+                    Close();
+            });
+        }
+    }
+
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (_closedViaDone)
-            return;
+        _isClosing = true;
+        if (!_closedViaDone)
+        {
+            CommitPendingTextFields();
+            _desk.Save();
+            try
+            {
+                _desk.Modules?.Save();
+            }
+            catch (Exception ex)
+            {
+                SetSaveError($"Failed to save module options: {ex.Message}");
+                _notify($"Failed to save module options: {ex.Message}");
+            }
+            _onConfigSaved();
+        }
+    }
 
-        CommitPendingTextFields();
-        _desk.Save();
-        try
-        {
-            _desk.Modules?.Save();
-        }
-        catch (Exception ex)
-        {
-            SetSaveError($"Failed to save module options: {ex.Message}");
-            _notify($"Failed to save module options: {ex.Message}");
-        }
-        _onConfigSaved();
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _isClosing = true;
+        _isClosed = true;
+
+        PreviewKeyDown -= OnWindowPreviewKeyDown;
+        StateChanged -= OnWindowStateChanged;
+        Closing -= OnWindowClosing;
+        Closed -= OnWindowClosed;
+        SourceInitialized -= OnSourceInitialized;
+
+        AudioOutputsListStack.Children.Clear();
+        AudioInputsListStack.Children.Clear();
+        DevicesListStack.Children.Clear();
+        BarEffectsPanel.Children.Clear();
+        _barEffectCards.Clear();
+        ProfileListBox.ItemsSource = null;
+        DefaultCameraCombo.ItemsSource = null;
+        ProfileOutputCombo.ItemsSource = null;
+        ProfileInputCombo.ItemsSource = null;
+        ProfileCameraCombo.ItemsSource = null;
+        _selectedProfile = null;
+        Icon = null;
     }
 }

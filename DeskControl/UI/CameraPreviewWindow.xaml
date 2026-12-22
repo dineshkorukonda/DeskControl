@@ -8,6 +8,7 @@
         MinWidth="540"
         MinHeight="380"
         WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="14">

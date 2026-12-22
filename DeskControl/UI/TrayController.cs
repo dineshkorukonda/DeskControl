@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
-using DeskControl.UI;
+using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 
 namespace DeskControl.UI;
@@ -12,30 +12,34 @@ internal sealed class TrayController : IDisposable
 {
     private readonly IDesk _desk;
     private readonly Func<FlyoutWindow?> _getFlyout;
+    private readonly Func<DateTime> _getLastFlyoutDeactivatedUtc;
     private readonly Action _openFlyout;
     private readonly Action _openSettings;
     private readonly Action _exit;
 
     private readonly WinForms.NotifyIcon _notifyIcon;
-    private readonly ResourceDictionary _menuResources = new();
     private Icon? _currentIcon;
+    private bool? _isLightTaskbarIcon;
     private ContextMenu? _activeMenu;
     private bool _disposed;
 
     public TrayController(
         IDesk desk,
         Func<FlyoutWindow?> getFlyout,
+        Func<DateTime> getLastFlyoutDeactivatedUtc,
         Action openFlyout,
         Action openSettings,
         Action exit)
     {
         _desk = desk;
         _getFlyout = getFlyout;
+        _getLastFlyoutDeactivatedUtc = getLastFlyoutDeactivatedUtc;
         _openFlyout = openFlyout;
         _openSettings = openSettings;
         _exit = exit;
 
-        _currentIcon = IconFactory.CreateTrayIcon(ThemeManager.IsSystemTaskbarLightTheme());
+        _isLightTaskbarIcon = ThemeManager.IsSystemTaskbarLightTheme();
+        _currentIcon = IconFactory.CreateTrayIcon(_isLightTaskbarIcon.Value);
         _notifyIcon = new WinForms.NotifyIcon
         {
             Icon = _currentIcon,
@@ -43,21 +47,25 @@ internal sealed class TrayController : IDisposable
             Visible = true
         };
         _notifyIcon.MouseClick += OnTrayMouseClick;
-
-        ThemeManager.EnsureStylesLoaded(_menuResources);
-        ThemeManager.ApplyPalette(_menuResources, ThemeManager.ResolveIsDark(_desk.Config.Theme));
     }
 
     public void ApplyTheme(bool isDark)
     {
-        ThemeManager.ApplyPalette(_menuResources, isDark);
+        if (_disposed) return;
+        if (_activeMenu is { IsOpen: true } menu)
+            ThemeManager.ApplyPalette(menu.Resources, isDark);
         RefreshTrayIcon();
     }
 
     public void RefreshTrayIcon()
     {
         if (_disposed) return;
-        var next = IconFactory.CreateTrayIcon(ThemeManager.IsSystemTaskbarLightTheme());
+        bool lightTaskbar = ThemeManager.IsSystemTaskbarLightTheme();
+        if (_isLightTaskbarIcon == lightTaskbar && _currentIcon is not null)
+            return;
+
+        _isLightTaskbarIcon = lightTaskbar;
+        var next = IconFactory.CreateTrayIcon(lightTaskbar);
         var prev = _currentIcon;
         _currentIcon = next;
         _notifyIcon.Icon = next;
@@ -79,12 +87,12 @@ internal sealed class TrayController : IDisposable
         {
             var flyout = _getFlyout();
             bool isOpenOnScreen = flyout is { IsVisible: true, WindowState: not WindowState.Minimized };
-            bool recentlyDeactivated = flyout is not null && (DateTime.UtcNow - flyout.LastDeactivatedUtc).TotalMilliseconds < 250;
-            if (isOpenOnScreen || recentlyDeactivated)
+            bool recentlyDeactivated = (DateTime.UtcNow - _getLastFlyoutDeactivatedUtc()).TotalMilliseconds < 250;
+            if (isOpenOnScreen)
             {
                 flyout!.Dismiss();
             }
-            else
+            else if (!recentlyDeactivated)
             {
                 _openFlyout();
             }
@@ -97,18 +105,22 @@ internal sealed class TrayController : IDisposable
 
     private void ShowContextMenu()
     {
-        if (_activeMenu is not null)
-            _activeMenu.IsOpen = false;
+        if (_disposed) return;
+        CloseActiveMenu();
+
+        var menuResources = new ResourceDictionary();
+        ThemeManager.EnsureStylesLoaded(menuResources);
+        ThemeManager.ApplyPalette(menuResources, ThemeManager.ResolveIsDark(_desk.Config.Theme));
 
         var menu = new ContextMenu
         {
-            Resources = _menuResources,
-            Style = (Style)_menuResources["FluentContextMenuStyle"],
+            Resources = menuResources,
+            Style = (Style)menuResources["FluentContextMenuStyle"],
             Placement = PlacementMode.MousePoint,
             StaysOpen = false
         };
 
-        var itemStyle = (Style)_menuResources["FluentMenuItemStyle"];
+        var itemStyle = (Style)menuResources["FluentMenuItemStyle"];
         bool coreEnabled = _desk.Modules?.Options.CoreEnabled ?? true;
 
         // Profiles submenu (disabled when CoreEnabled is false)
@@ -176,19 +188,51 @@ internal sealed class TrayController : IDisposable
         };
         menu.Items.Add(exitItem);
 
-        menu.Opened += (_, _) =>
-        {
-            if (PresentationSource.FromVisual(menu) is HwndSource src)
-                NativeMethods.SetForegroundWindow(src.Handle);
-        };
-        menu.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(_activeMenu, menu))
-                _activeMenu = null;
-        };
+        menu.Opened += OnMenuOpened;
+        menu.Closed += OnMenuClosed;
 
         _activeMenu = menu;
         menu.IsOpen = true;
+    }
+
+    private static void OnMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu menu && PresentationSource.FromVisual(menu) is HwndSource src)
+            NativeMethods.SetForegroundWindow(src.Handle);
+    }
+
+    private void OnMenuClosed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        if (ReferenceEquals(_activeMenu, menu))
+            _activeMenu = null;
+
+        menu.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (!menu.IsOpen)
+                CleanupMenu(menu);
+        });
+    }
+
+    private void CloseActiveMenu()
+    {
+        var menu = _activeMenu;
+        if (menu is null) return;
+        _activeMenu = null;
+        if (menu.IsOpen)
+            menu.IsOpen = false;
+        CleanupMenu(menu);
+    }
+
+    private void CleanupMenu(ContextMenu menu)
+    {
+        menu.Opened -= OnMenuOpened;
+        menu.Closed -= OnMenuClosed;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+            item.Items.Clear();
+        menu.Items.Clear();
+        menu.Resources.MergedDictionaries.Clear();
+        menu.Resources.Clear();
     }
 
     public void Dispose()
@@ -197,12 +241,9 @@ internal sealed class TrayController : IDisposable
         _disposed = true;
 
         _notifyIcon.MouseClick -= OnTrayMouseClick;
-        if (_activeMenu is not null)
-        {
-            _activeMenu.IsOpen = false;
-            _activeMenu = null;
-        }
+        CloseActiveMenu();
         _notifyIcon.Visible = false;
+        _notifyIcon.Icon = null;
         _notifyIcon.Dispose();
         _currentIcon?.Dispose();
         _currentIcon = null;

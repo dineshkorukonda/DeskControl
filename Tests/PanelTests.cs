@@ -11,16 +11,19 @@ public class PanelTests
     public async Task LoadAllWindowsAndDismissExplicitPreview()
     {
         var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string stage = "initializing";
         var thread = new Thread(() =>
         {
             try
             {
                 var desk = new FakeDesk();
-                var panel = new FlyoutWindow(desk, () => {}, (_,_) => {}, _ => {}, () => {});
+                var session = new FlyoutSessionState();
+                var panel = new FlyoutWindow(desk, () => {}, (_,_) => {}, _ => {}, () => {}, sessionState: session);
                 var settings = new SettingsWindow(desk, () => {}, () => {}, _ => {});
                 var larger = new CameraPreviewWindow(desk, _ => {}, () => {});
                 foreach (Window window in new Window[] { panel, settings, larger })
                 {
+                    Assert.False(window.ShowInTaskbar);
                     window.ApplyTemplate();
                     window.Measure(new Size(1000,900));
                     window.Arrange(new Rect(window.DesiredSize));
@@ -29,9 +32,10 @@ public class PanelTests
                 panel.ShowActivated = false;
                 panel.Left = -10000;
                 panel.MaxHeight = 880;
+                stage = "show panel";
                 panel.Show();
                 panel.UpdateLayout();
-                Assert.True(panel.ShowInTaskbar);
+                Assert.False(panel.ShowInTaskbar);
                 Assert.NotNull(panel.Icon);
                 foreach (var window in new Window[] { panel, settings, larger })
                 {
@@ -70,39 +74,50 @@ public class PanelTests
                     panel.CameraStartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.True(desk.Previewing);
                 panel.MicTestButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                panel.PeripheralsExpandButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                bool closed = false;
+                panel.Closed += (_, _) => closed = true;
+                stage = "dismiss";
                 panel.Dismiss();
                 Assert.False(desk.Previewing);
                 Assert.True(desk.MeterStopped);
-                Assert.True(panel.IsVisible);
-                Assert.Equal(WindowState.Minimized, panel.WindowState);
-                panel.WindowState = WindowState.Normal;
+                Assert.True(closed);
+                Assert.False(panel.IsVisible);
+                stage = "recreate panel";
+                panel = new FlyoutWindow(desk, () => {}, (_,_) => {}, _ => {}, () => {}, sessionState: session)
+                {
+                    ShowActivated = false, Left = -10000, MaxHeight = 880
+                };
+                stage = "show panel";
+                panel.Show();
                 Assert.False(desk.Previewing);
-                Assert.True(panel.ShowInTaskbar);
-                panel.CameraStartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.True(desk.Previewing);
-                panel.WindowState = WindowState.Minimized;
-                Assert.False(desk.Previewing);
-                panel.WindowState = WindowState.Normal;
-                panel.Close();
-                Assert.True(panel.IsVisible);
-                Assert.Equal(WindowState.Minimized, panel.WindowState);
+                Assert.False(panel.ShowInTaskbar);
+                Assert.True(session.IsCameraExpanded);
+                Assert.Equal(Visibility.Visible, panel.PeripheralsBodyPanel.Visibility);
                 desk.Config.Devices["speaker"] = new Preference { Hidden = true };
                 panel.RefreshAll();
                 panel.OutputChooserButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal("Speakers (Realtek Audio)", panel.ActiveOutputStatusText.Text);
                 Assert.Equal(65, panel.OutputVolumeSlider.Value);
-                panel.ForceClose();
+                stage = "close panel";
+                panel.Close();
+                Assert.False(panel.IsVisible);
                 larger.WindowStartupLocation = WindowStartupLocation.Manual;
                 larger.Left = -10000;
                 larger.ShowActivated = false;
+                stage = "show preview";
                 larger.Show();
                 larger.SelectCamera("test", true);
                 Assert.True(desk.Previewing);
+                bool previewClosed = false;
+                larger.Closed += (_, _) => previewClosed = true;
                 larger.WindowState = WindowState.Minimized;
                 Assert.False(desk.Previewing);
-                larger.WindowState = WindowState.Normal;
+                stage = "drain preview close";
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+                Assert.True(previewClosed);
                 Assert.False(desk.Previewing);
-                larger.Close();
+                stage = "close settings";
                 settings.Close();
                 result.SetResult();
             }
@@ -111,7 +126,8 @@ public class PanelTests
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        try { await result.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+        catch (TimeoutException ex) { throw new TimeoutException($"Panel test stalled at {stage}", ex); }
     }
 
     internal sealed class FakeDesk : IDesk

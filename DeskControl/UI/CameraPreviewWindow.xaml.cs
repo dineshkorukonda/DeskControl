@@ -16,7 +16,12 @@ internal partial class CameraPreviewWindow : Window
     private bool _isUpdatingUi;
     private bool _isStreaming;
     private bool _isStarting;
+    private bool _isClosing;
+    private bool _isClosed;
     private string? _activeCameraId;
+
+    internal bool IsClosing => _isClosing;
+    internal bool IsClosed => _isClosed;
     private int _sessionToken;
     private BitmapSource? _pendingFrame;
     private int _frameDispatchQueued;
@@ -37,10 +42,17 @@ internal partial class CameraPreviewWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         StateChanged += OnWindowStateChanged;
         Closing += OnWindowClosing;
-        SourceInitialized += (_, _) => ApplyChrome();
+        Closed += OnWindowClosed;
+        SourceInitialized += OnSourceInitialized;
 
         ApplyTheme(ThemeManager.ResolveIsDark(_desk.Config.Theme));
         RefreshCameras();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        NativeMethods.DisableMinimizeBox(this);
+        ApplyChrome();
     }
 
     public void ApplyTheme(bool isDark)
@@ -140,9 +152,10 @@ internal partial class CameraPreviewWindow : Window
                 // Ignore stop errors during teardown.
             }
         }
-        if (syncSelector)
+        if (syncSelector && !_isClosing && !_isClosed)
             SyncIdleCameraSelection();
-        UpdateOverlayState();
+        if (!_isClosing && !_isClosed)
+            UpdateOverlayState();
     }
 
     public void SelectCamera(string? cameraId, bool startImmediately)
@@ -184,7 +197,7 @@ internal partial class CameraPreviewWindow : Window
         {
             await _desk.StartAsync(selected.Id, frame => OnFrameReceived(frame, token));
 
-            if (token != _sessionToken)
+            if (token != _sessionToken || _isClosing || _isClosed)
                 return;
 
             _isStarting = false;
@@ -194,7 +207,7 @@ internal partial class CameraPreviewWindow : Window
         }
         catch (Exception ex)
         {
-            if (token != _sessionToken) return;
+            if (token != _sessionToken || _isClosing || _isClosed) return;
             _isStarting = false;
             _isStreaming = false;
             _activeCameraId = null;
@@ -207,7 +220,7 @@ internal partial class CameraPreviewWindow : Window
 
     private void OnFrameReceived(BitmapSource frame, int token)
     {
-        if (frame is null || token != _sessionToken) return;
+        if (frame is null || token != _sessionToken || _isClosing || _isClosed) return;
 
         Volatile.Write(ref _pendingFrame, frame);
         if (Interlocked.Exchange(ref _frameDispatchQueued, 1) == 0)
@@ -215,7 +228,7 @@ internal partial class CameraPreviewWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             {
                 Interlocked.Exchange(ref _frameDispatchQueued, 0);
-                if (token != _sessionToken || !_isStreaming || !IsVisible || WindowState == WindowState.Minimized)
+                if (token != _sessionToken || _isClosing || _isClosed || !_isStreaming || !IsVisible || WindowState == WindowState.Minimized)
                 {
                     Interlocked.Exchange(ref _pendingFrame, null);
                     return;
@@ -300,15 +313,47 @@ internal partial class CameraPreviewWindow : Window
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
-        if (WindowState == WindowState.Minimized && (_isStreaming || _isStarting))
+        if (WindowState == WindowState.Minimized)
         {
-            StopPreviewImmediate();
-            StatusText.Text = "Camera stopped";
+            if (_isStreaming || _isStarting)
+            {
+                StopPreviewImmediate(syncSelector: !_isClosing && !_isClosed);
+                if (!_isClosing && !_isClosed)
+                    StatusText.Text = "Camera stopped";
+            }
+
+            if (IsVisible && !_isClosing && !_isClosed)
+            {
+                _isClosing = true;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!_isClosed)
+                        Close();
+                });
+            }
         }
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        StopPreviewImmediate();
+        _isClosing = true;
+        StopPreviewImmediate(syncSelector: false);
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _isClosing = true;
+        _isClosed = true;
+        StopPreviewImmediate(syncSelector: false);
+
+        PreviewKeyDown -= OnPreviewKeyDown;
+        StateChanged -= OnWindowStateChanged;
+        Closing -= OnWindowClosing;
+        Closed -= OnWindowClosed;
+        SourceInitialized -= OnSourceInitialized;
+
+        CameraSelector.ItemsSource = null;
+        PreviewImage.Source = null;
+        Icon = null;
     }
 }
