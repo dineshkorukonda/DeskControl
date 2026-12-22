@@ -1,0 +1,28 @@
+# Verification for 0.1.0
+
+Test machine running Windows 11 build 26300, x64, SDK 10.0.405, .NET desktop runtime 10.0.16. Results are observations on this workstation.
+
+## Completed
+
+- `dotnet build -c Release` succeeded without warnings or errors. `dotnet format analyzers DeskControl.slnx --verify-no-changes --no-restore --severity warn` exited 0.
+- `$env:DESKCONTROL_SCAN_TEST=1; .\package.ps1` passed 13 tests, failed zero and skipped the opt-in live route change. Tests cover partial role rollback, missing hardware, ID selection, profile persistence, damaged JSON, alert suppression, invalid camera ID, WPF construction and mock media release.
+- An earlier live route round trip with the dock attached saw four render and three capture endpoints. It changed EarPods playback to the Acer EK220Q E3 and EarPods recording to the laptop microphone array. It verified all three roles in both directions and restored the original defaults. This test checks system routing, not audible playback or recorded sound.
+- Earlier enumeration found both webcams and 15 grouped peripherals with the dock attached. The later Release scan found one built-in camera and eight groups after the external devices disappeared. Two consecutive scans returned stable, unique IDs. Windows PnP independently confirmed the external devices were absent. This does not establish hotplug latency.
+- The receiver investigation found no standard battery data. See [details](DeskControl/Discovery/README.md).
+- Verified the ZIP SHA-256, extracted to a separate directory and started its executable. A second launch opened the original instance. Window enumeration found one 420 by 936 pixel flyout on the laptop display. Sending WM_CLOSE hid the panel and left the process alive. Another launch reopened it. The exit command terminated the original process with exit code 0.
+- Inspected a rendered dark WPF panel using mock devices and verified the corrected label contrast.
+
+## Idle sample
+
+Measured process working set six times, five seconds apart. CPU is the change in Windows process CPU time across the sample. Private memory is the final private byte count. Both samples used a self-contained Release build with no preview or microphone test.
+
+| State | Mean working set | Private memory | CPU time |
+| --- | ---: | ---: | ---: |
+| Before first opening, earlier release candidate | 144.9 MiB | 85.8 MiB | 0 s in 30.16 s |
+| After dismissal, final extracted archive | 216.7 MiB | 133.5 MiB | 0 s in 30.17 s |
+
+Working set includes shared runtime pages. These are brief samples below the configured refresh interval. Zero measured CPU time is subject to counter resolution. Opening the panel loads WPF resources that remain resident after dismissal.
+
+## Remaining hardware checks
+
+Camera and microphone were not activated for these tests. Verify first frame, actual image quality, mirror, device-busy and privacy-denied paths, camera LED shutdown and microphone peak response manually. Also pending are a live Echo connection, supported BLE and HID battery readings, physical tray clicks, outside-click dismissal, sign-in launch, real global shortcuts, mixed-DPI placement, timed hotplug and sleep/resume.
