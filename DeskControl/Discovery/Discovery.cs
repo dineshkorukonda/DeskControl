@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
-using Windows.Media.Devices;
+using NAudio.CoreAudioApi;
 
 namespace DeskControl;
 
@@ -97,15 +97,25 @@ public sealed class Discovery : IDiscovery
         }
     }
 
+    private static HashSet<string> ActiveRenderIds()
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            foreach (var endpoint in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+                using (endpoint) ids.Add(@"SWD\MMDEVAPI\" + endpoint.ID);
+        }
+        catch (Exception ex) when (Unavailable(ex)) { }
+        return ids;
+    }
+
     private async Task<IReadOnlyList<Peripheral>> CollectAsync(CancellationToken token)
     {
         var devices = await FindAsync(Present, DeviceProperties, DeviceInformationKind.Device, token);
         var classic = await FindAsync(BluetoothFilter(false), BluetoothProperties, DeviceInformationKind.AssociationEndpoint, token);
         var le = await FindAsync(BluetoothFilter(true), BluetoothProperties, DeviceInformationKind.AssociationEndpoint, token);
-        var audio = await FindAsync(MediaDevice.GetAudioRenderSelector(), ["System.Devices.DeviceInstanceId"],
-            DeviceInformationKind.DeviceInterface, token);
-        var renderIds = audio.Select(d => d.Properties.GetValueOrDefault("System.Devices.DeviceInstanceId") as string)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var renderIds = ActiveRenderIds();
         var nodes = devices.Where(d => d.Properties.GetValueOrDefault("System.Devices.DeviceHasProblem") is not true)
             .Select(d => new DeviceNode(d, Render: renderIds.Contains(d.Id)))
             .Concat(classic.Select(d => new DeviceNode(d, Bluetooth: true)))
@@ -167,3 +177,4 @@ public sealed class Discovery : IDiscovery
         }
     }
 }
+

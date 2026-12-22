@@ -35,6 +35,8 @@ internal sealed class Desk : IDesk, IDisposable
     public IReadOnlyList<Camera> Cameras { get; private set; } = [];
     public IReadOnlyList<Peripheral> Devices { get; private set; } = [];
     public event Action? Changed;
+    private int mediaVersion;
+    public event Action? MediaStopped;
     public event Action? Saved;
     public event Action<string>? Message;
     public event Action<string>? Alert;
@@ -49,15 +51,27 @@ internal sealed class Desk : IDesk, IDisposable
         audioDelay.Tick += (_,_) => ReadAudio();
         scanDelay.Tick += (_,_) => Refresh();
         periodic.Tick += (_,_) => Refresh();
+        preview.Failed += CameraFailed;
         audio.Changed += AudioChanged;
         discovery.Changed += DevicesChanged;
         SystemEvents.PowerModeChanged += Power;
     }
 
+    private void CameraFailed(string message)
+    {
+        int version = Volatile.Read(ref mediaVersion);
+        dispatcher.InvokeAsync(() =>
+        {
+            if (version != mediaVersion || lifetime.IsCancellationRequested) return;
+            MediaStopped?.Invoke();
+            Message?.Invoke(message);
+        });
+    }
+
     private void Power(object sender, PowerModeChangedEventArgs args)
     {
         if (args.Mode == PowerModes.Resume) DevicesChanged();
-        if (args.Mode == PowerModes.Suspend) dispatcher.InvokeAsync(() => { Stop(); StopMeter(); });
+        if (args.Mode == PowerModes.Suspend) dispatcher.InvokeAsync(() => { Stop(); StopMeter(); MediaStopped?.Invoke(); });
     }
 
     private void Schedule(DispatcherTimer timer) => dispatcher.InvokeAsync(() =>
@@ -76,14 +90,17 @@ internal sealed class Desk : IDesk, IDisposable
         catch (Exception ex) { Message?.Invoke(ex.Message); }
     }
 
-    public void Save()
+    public bool Save()
     {
-        Attempt(() =>
-        {
-            store.Write(Config);
-            periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
-            Saved?.Invoke();
-        });
+        try { Persist(); return true; }
+        catch (Exception ex) { Message?.Invoke("Changes not saved. " + ex.Message); return false; }
+    }
+
+    private void Persist()
+    {
+        store.Write(Config);
+        periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
+        Saved?.Invoke();
         dispatcher.InvokeAsync(() => Changed?.Invoke());
     }
 
@@ -134,7 +151,8 @@ internal sealed class Desk : IDesk, IDisposable
     {
         var report = Profiles.Run(profile, profile.Preset, Audio, Cameras,
             audio.Select, audio.Volume, id => Config.CameraId = id);
-        Save();
+        try { Persist(); }
+        catch (Exception ex) { report += " · Preferences not saved. " + ex.Message; }
         ReadAudio();
         Message?.Invoke(report);
     }
@@ -144,8 +162,16 @@ internal sealed class Desk : IDesk, IDisposable
     public void Mute(string id,bool muted) { Attempt(() => audio.Mute(id,muted)); AudioChanged(); }
     public float Peak(string id) => audio.Peak(id);
     public void StopMeter() => audio.StopMeter();
-    public Task StartAsync(string cameraId, Action<BitmapSource> frame) => preview.StartAsync(cameraId,frame);
-    public void Stop() => preview.Stop();
+    public Task StartAsync(string cameraId, Action<BitmapSource> frame)
+    {
+        Interlocked.Increment(ref mediaVersion);
+        return preview.StartAsync(cameraId,frame);
+    }
+    public void Stop()
+    {
+        Interlocked.Increment(ref mediaVersion);
+        preview.Stop();
+    }
 
     public void Dispose()
     {
@@ -156,10 +182,14 @@ internal sealed class Desk : IDesk, IDisposable
         periodic.Stop();
         audio.Changed -= AudioChanged;
         discovery.Changed -= DevicesChanged;
+        preview.Failed -= CameraFailed;
         preview.Dispose();
         audio.Dispose();
         discovery.Dispose();
         lifetime.Dispose();
     }
 }
+
+
+
 

@@ -19,6 +19,7 @@ public sealed class Preview : IPreview
     private readonly object _gate = new();
     private Session? _current;
     private bool _disposed;
+    public event Action<string>? Failed;
 
     public async Task<IReadOnlyList<Camera>> ListAsync()
     {
@@ -68,7 +69,13 @@ public sealed class Preview : IPreview
         try
         {
             await session.OpenAsync(id).WaitAsync(TimeSpan.FromSeconds(20), session.Token);
-            session.Token.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                if (_current != session || session.Failure != null)
+                    throw new OperationCanceledException(session.Token);
+                session.Token.ThrowIfCancellationRequested();
+                session.Started = true;
+            }
         }
         catch (Exception ex)
         {
@@ -87,7 +94,12 @@ public sealed class Preview : IPreview
     {
         lock (_gate)
         {
-            if (_current == session) _current = null;
+            if (_current == session)
+            {
+                _current = null;
+                if (session.Started && session.Failure != null)
+                    Failed?.Invoke(CameraError(session.Failure).Message);
+            }
         }
         session.Close();
     }
@@ -131,6 +143,7 @@ public sealed class Preview : IPreview
         private int _pending;
         private long _nextFrame;
         public CancellationToken Token => _stop.Token;
+        public volatile bool Started;
         public Exception? Failure { get; private set; }
 
         public async Task OpenAsync(string id)
@@ -288,3 +301,5 @@ public sealed class Preview : IPreview
         return image;
     }
 }
+
+

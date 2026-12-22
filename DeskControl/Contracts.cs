@@ -60,6 +60,7 @@ public interface IDiscovery : IDisposable
 }
 public interface IPreview : IDisposable
 {
+    event Action<string>? Failed;
     Task<IReadOnlyList<Camera>> ListAsync();
     Task StartAsync(string id, Action<BitmapSource> frame);
     void Stop();
@@ -72,6 +73,7 @@ public interface IDesk
     IReadOnlyList<Peripheral> Devices { get; }
     event Action? Changed;
     event Action<string>? Message;
+    event Action? MediaStopped;
     string Name(string id, string original);
     void Select(string id);
     void Volume(string id, int value);
@@ -79,9 +81,11 @@ public interface IDesk
     float Peak(string id);
     void StopMeter();
     void Apply(Profile profile);
-    void Save();
+    bool Save();
     void Refresh();
     Task StartAsync(string cameraId, Action<BitmapSource> frame);
     void Stop();
 }
+
+
 

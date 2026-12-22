@@ -26,6 +26,20 @@ public class PanelTests
                     window.Arrange(new Rect(window.DesiredSize));
                     window.UpdateLayout();
                 }
+                if (Environment.GetEnvironmentVariable("DESKCONTROL_RENDER") is string file)
+                {
+                    panel.ShowActivated = false;
+                    panel.Left = -10000;
+                    panel.MaxHeight = 880;
+                    panel.Show();
+                    panel.UpdateLayout();
+                    var bitmap = new RenderTargetBitmap(420,900,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                    bitmap.Render(panel.RootShell);
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var output = System.IO.File.Create(file);
+                    png.Save(output);
+                }
                 Assert.False(desk.Previewing);
                 Assert.False(desk.MeterStopped);
                 panel.CameraExpandButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -52,9 +66,10 @@ public class PanelTests
     private sealed class FakeDesk : IDesk
     {
         public Settings Config { get; } = new();
-        public IReadOnlyList<Endpoint> Audio => [new("mic","Mic",true,"Active",true,30,false)];
+        public IReadOnlyList<Endpoint> Audio => [new("speaker","Speakers (Realtek Audio)",false,"Active",true,65,false),new("mic","Mic",true,"Active",true,30,false)];
         public IReadOnlyList<Camera> Cameras => [new("test","Webcam",true)];
         public IReadOnlyList<Peripheral> Devices => [new("usb","Mouse","Mouse","USB",true)];
+        public event Action? MediaStopped { add {} remove {} }
         public event Action? Changed { add {} remove {} }
         public event Action<string>? Message { add {} remove {} }
         public string Name(string id,string original) => original;
@@ -65,7 +80,7 @@ public class PanelTests
         public float Peak(string id) => 0.1f;
         public void StopMeter() => MeterStopped = true;
         public void Apply(Profile profile) => throw new InvalidOperationException();
-        public void Save() {}
+        public bool Save() => true;
         public void Refresh() {}
         public Task StartAsync(string id, Action<BitmapSource> frame)
         {
@@ -75,3 +90,7 @@ public class PanelTests
         public void Stop() => Previewing = false;
     }
 }
+
+
+
+
