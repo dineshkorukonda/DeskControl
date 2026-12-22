@@ -3,10 +3,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DeskControl — Settings"
-        Width="820"
-        Height="610"
-        MinWidth="700"
-        MinHeight="500"
+        Width="860"
+        Height="640"
+        MinWidth="720"
+        MinHeight="520"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
@@ -18,7 +18,7 @@
 
         <Grid Grid.Row="0" Margin="16,16,16,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="188"/>
+                <ColumnDefinition Width="196"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
@@ -31,29 +31,42 @@
                     Padding="10"
                     Margin="0,0,14,0">
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Margin="6,4,6,14">
+                    <StackPanel DockPanel.Dock="Top" Margin="6,4,6,10">
                         <TextBlock Text="DeskControl" Style="{StaticResource TitleTextStyle}" FontSize="16"/>
-                        <TextBlock Text="Preferences &amp; Profiles" Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0"/>
+                        <TextBlock Text="Settings &amp; Modules" Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0"/>
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Bottom" Margin="2,8,2,2">
-                        <Button Style="{StaticResource FluentButtonStyle}"
+                        <Button x:Name="SettingsBluetoothButton"
+                                Style="{StaticResource FluentButtonStyle}"
                                 HorizontalContentAlignment="Left"
                                 Content="Bluetooth Settings"
                                 Margin="0,0,0,6"
                                 Click="OpenBluetoothSettings_Click"/>
-                        <Button Style="{StaticResource FluentButtonStyle}"
+                        <Button x:Name="SettingsRefreshDevicesButton"
+                                Style="{StaticResource FluentButtonStyle}"
                                 HorizontalContentAlignment="Left"
                                 Content="Refresh Devices"
                                 Click="RefreshDevices_Click"/>
                     </StackPanel>
 
-                    <StackPanel x:Name="NavStack">
-                        <RadioButton x:Name="NavGeneral" Style="{StaticResource FluentNavRadioButtonStyle}" Content="General" GroupName="SettingsNav" IsChecked="True" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavProfiles" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Profiles" GroupName="SettingsNav" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavDevices" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Devices &amp; Aliases" GroupName="SettingsNav" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavDiagnostics" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Diagnostics &amp; About" GroupName="SettingsNav" Checked="Nav_Checked"/>
-                    </StackPanel>
+                    <ScrollViewer Style="{StaticResource FluentScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="NavStack">
+                            <RadioButton x:Name="NavGeneral" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="General" GroupName="SettingsNav" IsChecked="True" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavAudio" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Audio" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavCamera" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Camera" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavDevices" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Devices &amp; Aliases" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavProfiles" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,6" Content="Profiles" GroupName="SettingsNav" Checked="Nav_Checked"/>
+
+                            <TextBlock Text="MODULES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="10,2,0,4"/>
+                            <RadioButton x:Name="NavWorkspaces" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Workspaces" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavMouseKeys" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Mouse &amp; Keyboard" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                            <RadioButton x:Name="NavTaskbar" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,6" Content="Taskbar Appearance" GroupName="SettingsNav" Checked="Nav_Checked"/>
+
+                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="6,2,6,6"/>
+                            <RadioButton x:Name="NavDiagnostics" Style="{StaticResource FluentNavRadioButtonStyle}" Padding="8,6" Margin="0,0,0,2" Content="Diagnostics &amp; About" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                        </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -71,9 +84,8 @@
                                   VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="0,0,8,0">
                             <TextBlock Text="General" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
-                            <TextBlock Text="Appearance, startup behavior, camera defaults, and hardware polling." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,16"/>
+                            <TextBlock Text="Application theme, window behavior, and Windows startup." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,16"/>
 
-                            <!-- Appearance -->
                             <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Appearance &amp; Window" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
@@ -99,7 +111,7 @@
 
                                     <CheckBox x:Name="TopmostCheck"
                                               Style="{StaticResource FluentToggleSwitchStyle}"
-                                              Content="Keep DeskControl window always on top"
+                                              Content="Keep DeskControl flyout always on top"
                                               Margin="0,0,0,10"
                                               Checked="GeneralToggle_Changed"
                                               Unchecked="GeneralToggle_Changed"/>
@@ -112,8 +124,105 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Camera Defaults -->
+                            <Border x:Name="CoreFeatureCard"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource CardElevatedBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Core Features" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="CoreEnabledCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Enable Core audio, camera, peripheral, and profile controls"
+                                              Margin="0,0,0,6"
+                                              Checked="CoreEnabled_Changed"
+                                              Unchecked="CoreEnabled_Changed"/>
+                                    <TextBlock Text="When off, device sections in the flyout, Core settings tabs, and tray Profiles are disabled while Workspaces and Taskbar appearance stay available."
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="Quick Windows Shortcuts" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+                                    <WrapPanel>
+                                        <Button x:Name="GeneralSoundShortcutBtn" Style="{StaticResource FluentButtonStyle}" Content="Sound Settings" Padding="10,5" Margin="0,0,8,0" Click="OpenSoundSettings_Click"/>
+                                        <Button x:Name="GeneralCameraShortcutBtn" Style="{StaticResource FluentButtonStyle}" Content="Camera Settings" Padding="10,5" Margin="0,0,8,0" Click="OpenCameraSettings_Click"/>
+                                        <Button x:Name="GeneralBluetoothShortcutBtn" Style="{StaticResource FluentButtonStyle}" Content="Bluetooth Settings" Padding="10,5" Margin="0,0,8,0" Click="OpenBluetoothSettings_Click"/>
+                                        <Button Style="{StaticResource FluentButtonStyle}" Content="Colors Settings" Padding="10,5" Click="OpenColorsSettings_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 2: AUDIO -->
+                    <ScrollViewer x:Name="AudioPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Audio" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Inspect playback and microphone endpoints, switch defaults, or adjust aliases in Devices." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource FluentButtonStyle}"
+                                        Content="Windows Sound Settings"
+                                        VerticalAlignment="Center"
+                                        Padding="11,6"
+                                        Click="OpenSoundSettings_Click"/>
+                            </Grid>
+
                             <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Playback Outputs" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,8"/>
+                                    <StackPanel x:Name="AudioOutputsListStack"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="Microphones &amp; Inputs" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,8"/>
+                                    <StackPanel x:Name="AudioInputsListStack"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 3: CAMERA -->
+                    <ScrollViewer x:Name="CameraPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Camera" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Default webcam selection, horizontal mirroring, and Windows camera privacy settings." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource FluentButtonStyle}"
+                                        Content="Windows Camera Settings"
+                                        VerticalAlignment="Center"
+                                        Padding="11,6"
+                                        Click="OpenCameraSettings_Click"/>
+                            </Grid>
+
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                                 <StackPanel>
                                     <TextBlock Text="Camera Defaults" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
                                     <CheckBox x:Name="MirrorCheck"
@@ -146,21 +255,27 @@
                                     </Expander>
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 4: DEVICES & ALIASES -->
+                    <DockPanel x:Name="DevicesPanel" Visibility="Collapsed">
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <TextBlock Text="Devices &amp; Aliases" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock Text="Battery thresholds, discovery cadence, custom display names, pinning, and hiding." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,10"/>
 
                             <!-- Monitoring & Battery -->
-                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="Devices &amp; Battery Alerts" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
-
-                                    <Grid Margin="0,0,0,12">
+                                    <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="150"/>
-                                            <ColumnDefinition Width="68"/>
+                                            <ColumnDefinition Width="140"/>
+                                            <ColumnDefinition Width="60"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="Low battery threshold (%)" FontSize="12.5" FontWeight="Medium"/>
-                                            <TextBlock Text="Highlight peripherals at or below this battery level." Style="{StaticResource MutedTextStyle}"/>
+                                            <TextBlock Text="Low battery threshold (%)" FontSize="12" FontWeight="Medium"/>
+                                            <TextBlock Text="Warn when peripheral battery drops to this level." Style="{StaticResource MutedTextStyle}" FontSize="11"/>
                                         </StackPanel>
                                         <Slider x:Name="LowBatterySlider"
                                                 Grid.Column="1"
@@ -183,12 +298,12 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="150"/>
-                                            <ColumnDefinition Width="68"/>
+                                            <ColumnDefinition Width="140"/>
+                                            <ColumnDefinition Width="60"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="Refresh interval (minutes)" FontSize="12.5" FontWeight="Medium"/>
-                                            <TextBlock Text="Periodic device discovery cadence." Style="{StaticResource MutedTextStyle}"/>
+                                            <TextBlock Text="Refresh interval (minutes)" FontSize="12" FontWeight="Medium"/>
+                                            <TextBlock Text="Periodic peripheral discovery cadence." Style="{StaticResource MutedTextStyle}" FontSize="11"/>
                                         </StackPanel>
                                         <Slider x:Name="RefreshMinutesSlider"
                                                 Grid.Column="1"
@@ -209,10 +324,45 @@
                                     </Grid>
                                 </StackPanel>
                             </Border>
-                        </StackPanel>
-                    </ScrollViewer>
 
-                    <!-- TAB 2: PROFILES -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="150"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="DeviceSearchBox"
+                                             Style="{StaticResource FluentTextBoxStyle}"
+                                             TextChanged="DeviceFilter_Changed"
+                                             ToolTip="Filter devices by name, ID, or type"/>
+                                    <TextBlock x:Name="DeviceSearchPlaceholder"
+                                               Text="Filter devices by name, ID, or type..."
+                                               IsHitTestVisible="False"
+                                               VerticalAlignment="Center"
+                                               Margin="11,0,0,0"
+                                               Style="{StaticResource MutedTextStyle}"/>
+                                </Grid>
+                                <ComboBox x:Name="DeviceFilterCombo"
+                                          Grid.Column="1"
+                                          Margin="8,0,0,0"
+                                          Style="{StaticResource FluentComboBoxStyle}"
+                                          SelectionChanged="DeviceFilter_Changed">
+                                    <ComboBoxItem Content="All Devices" Tag="All" IsSelected="True"/>
+                                    <ComboBoxItem Content="Audio" Tag="Audio"/>
+                                    <ComboBoxItem Content="Cameras" Tag="Camera"/>
+                                    <ComboBoxItem Content="Peripherals" Tag="Peripheral"/>
+                                    <ComboBoxItem Content="Pinned Only" Tag="Pinned"/>
+                                    <ComboBoxItem Content="Hidden Only" Tag="Hidden"/>
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+
+                        <ScrollViewer Style="{StaticResource FluentScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="DevicesListStack" Margin="0,0,8,0"/>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- TAB 5: PROFILES -->
                     <Grid x:Name="ProfilesPanel" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170"/>
@@ -408,57 +558,504 @@
                         </ScrollViewer>
                     </Grid>
 
-                    <!-- TAB 3: DEVICES & ALIASES -->
-                    <DockPanel x:Name="DevicesPanel" Visibility="Collapsed">
-                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <TextBlock Text="Devices &amp; Aliases" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
-                            <TextBlock Text="Customize display names, pin favorites to the top, or hide unused devices." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,10"/>
-
-                            <Grid>
+                    <!-- TAB 6: WORKSPACES -->
+                    <ScrollViewer x:Name="WorkspacesPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <Grid Margin="0,0,0,14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Grid>
-                                    <TextBox x:Name="DeviceSearchBox"
-                                             Style="{StaticResource FluentTextBoxStyle}"
-                                             TextChanged="DeviceFilter_Changed"
-                                             ToolTip="Filter devices by name, ID, or type"/>
-                                    <TextBlock x:Name="DeviceSearchPlaceholder"
-                                               Text="Filter devices by name, ID, or type..."
-                                               IsHitTestVisible="False"
-                                               VerticalAlignment="Center"
-                                               Margin="11,0,0,0"
-                                               Style="{StaticResource MutedTextStyle}"/>
-                                </Grid>
-                                <ComboBox x:Name="DeviceFilterCombo"
-                                          Grid.Column="1"
-                                          Margin="8,0,0,0"
-                                          Style="{StaticResource FluentComboBoxStyle}"
-                                          SelectionChanged="DeviceFilter_Changed">
-                                    <ComboBoxItem Content="All Devices" Tag="All" IsSelected="True"/>
-                                    <ComboBoxItem Content="Audio" Tag="Audio"/>
-                                    <ComboBoxItem Content="Cameras" Tag="Camera"/>
-                                    <ComboBoxItem Content="Peripherals" Tag="Peripheral"/>
-                                    <ComboBoxItem Content="Pinned Only" Tag="Pinned"/>
-                                    <ComboBoxItem Content="Hidden Only" Tag="Hidden"/>
-                                </ComboBox>
+                                <StackPanel>
+                                    <TextBlock Text="Workspaces" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Per-monitor virtual spaces, switch overlay behavior, and automatic window rules." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel x:Name="WorkspacesHeaderActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="OpenOverviewButton"
+                                            Style="{StaticResource FluentButtonStyle}"
+                                            Content="Overview"
+                                            Padding="10,5"
+                                            Margin="0,0,6,0"
+                                            Click="OpenOverview_Click"/>
+                                    <Button x:Name="RestoreAllWindowsButton"
+                                            Style="{StaticResource FluentButtonStyle}"
+                                            Content="Restore All"
+                                            Padding="10,5"
+                                            Click="RestoreAllWindows_Click"/>
+                                </StackPanel>
                             </Grid>
+
+                            <Border x:Name="WorkspacesUnavailableCard"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource CardElevatedBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="16">
+                                <TextBlock Text="Workspace module is unavailable in this session."
+                                           Style="{StaticResource MutedTextStyle}"/>
+                            </Border>
+
+                            <StackPanel x:Name="WorkspacesContentStack">
+                                <!-- Behavior Options -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Workspace Switching &amp; Overlay" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+
+                                        <CheckBox x:Name="SpacesEnabledCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Enable per-monitor workspaces"
+                                                  Margin="0,0,0,10"
+                                                  Checked="SpacesToggle_Changed"
+                                                  Unchecked="SpacesToggle_Changed"/>
+
+                                        <CheckBox x:Name="SpacesCycleCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Wrap around when stepping past first or last space"
+                                                  Margin="0,0,0,10"
+                                                  Checked="SpacesToggle_Changed"
+                                                  Unchecked="SpacesToggle_Changed"/>
+
+                                        <CheckBox x:Name="SpacesFollowCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Follow window activation across spaces"
+                                                  Margin="0,0,0,10"
+                                                  Checked="SpacesToggle_Changed"
+                                                  Unchecked="SpacesToggle_Changed"/>
+
+                                        <CheckBox x:Name="SpacesOverlayCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Show brief switch overlay on target monitor"
+                                                  Margin="0,0,0,10"
+                                                  Checked="SpacesToggle_Changed"
+                                                  Unchecked="SpacesToggle_Changed"/>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="150"/>
+                                                <ColumnDefinition Width="68"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="Overlay duration (ms)" FontSize="12.5" FontWeight="Medium"/>
+                                                <TextBlock Text="How long the non-activating space banner remains visible." Style="{StaticResource MutedTextStyle}"/>
+                                            </StackPanel>
+                                            <Slider x:Name="OverlayMsSlider"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource FluentSliderStyle}"
+                                                    Minimum="250"
+                                                    Maximum="4000"
+                                                    VerticalAlignment="Center"
+                                                    Margin="10,0"
+                                                    PreviewMouseUp="ModuleSliderDrag_Commit"
+                                                    LostMouseCapture="ModuleSliderDrag_Commit"
+                                                    ValueChanged="OverlayMsSlider_ValueChanged"/>
+                                            <TextBox x:Name="OverlayMsBox"
+                                                     Grid.Column="2"
+                                                     Style="{StaticResource FluentTextBoxStyle}"
+                                                     HorizontalContentAlignment="Center"
+                                                     LostFocus="OverlayMsBox_Commit"
+                                                     KeyDown="CommitOnEnter_KeyDown"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- App Rules -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Window Placement Rules" Style="{StaticResource SectionLabelStyle}"/>
+                                                <TextBlock Text="Match apps by executable path, identity, class name, and optional title." Style="{StaticResource MutedTextStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel x:Name="RulesListStack" Margin="0,0,0,12"/>
+
+                                        <!-- Add Rule Card -->
+                                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Add Rule" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <ComboBox x:Name="RuleWindowPickerCombo"
+                                                              Grid.Column="1"
+                                                              Width="210"
+                                                              Style="{StaticResource FluentComboBoxStyle}"
+                                                              ToolTip="Optional: pre-fill matchers from a currently open window"
+                                                              SelectionChanged="RuleWindowPicker_SelectionChanged"/>
+                                                </Grid>
+
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Path" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="RulePathBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="Executable path or filename (e.g. Code.exe)"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Identity" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="RuleIdentityBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="App identity / AUMID"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Class Name" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="RuleClassBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="Win32 window class name"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Title contains (optional)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <TextBox x:Name="RuleTitleBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="Optional title substring match"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Target Display" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <ComboBox x:Name="RuleDisplayCombo"
+                                                                  Style="{StaticResource FluentComboBoxStyle}"
+                                                                  SelectionChanged="RuleDisplayCombo_SelectionChanged"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Target Space" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                        <ComboBox x:Name="RuleSpaceCombo"
+                                                                  Style="{StaticResource FluentComboBoxStyle}"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <Expander Header="Advanced: Custom Display / Space ID"
+                                                          Margin="0,0,0,8"
+                                                          FontSize="11.5"
+                                                          Foreground="{DynamicResource TextSecondaryBrush}">
+                                                    <Grid Margin="0,6,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="8"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="Custom Display ID" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                            <TextBox x:Name="RuleCustomDisplayBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="Custom Display ID override"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2">
+                                                            <TextBlock Text="Custom Space ID" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                                            <TextBox x:Name="RuleCustomSpaceBox" Style="{StaticResource FluentTextBoxStyle}" ToolTip="Custom Space ID override"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Expander>
+
+                                                <TextBlock x:Name="RuleValidationText"
+                                                           Visibility="Collapsed"
+                                                           Foreground="{DynamicResource DangerBrush}"
+                                                           FontSize="11.5"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,0,0,8"/>
+
+                                                <Button x:Name="AddRuleButton"
+                                                        Style="{StaticResource FluentAccentButtonStyle}"
+                                                        Content="Add Rule"
+                                                        HorizontalAlignment="Right"
+                                                        Padding="14,5"
+                                                        Click="AddRule_Click"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
+                    </ScrollViewer>
 
-                        <ScrollViewer Style="{StaticResource FluentScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="DevicesListStack" Margin="0,0,8,0"/>
-                        </ScrollViewer>
-                    </DockPanel>
+                    <!-- TAB 7: MOUSE & KEYBOARD -->
+                    <ScrollViewer x:Name="MouseKeysPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Text="Mouse &amp; Keyboard" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock Text="Configure workspace action shortcuts, mouse button behavior, and conflict status." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,14"/>
 
-                    <!-- TAB 4: DIAGNOSTICS & ABOUT -->
+                            <Border x:Name="MouseKeysUnavailableCard"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource CardElevatedBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="16">
+                                <TextBlock Text="Mouse &amp; keyboard module settings are unavailable in this session."
+                                           Style="{StaticResource MutedTextStyle}"/>
+                            </Border>
+
+                            <StackPanel x:Name="MouseKeysContentStack">
+                                <!-- Registration / Conflict Status -->
+                                <Border x:Name="ModulesStatusBanner"
+                                        Background="{DynamicResource CardElevatedBrush}"
+                                        BorderBrush="{DynamicResource CardBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="12,10"
+                                        Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Shortcut &amp; Hook Status" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,4"/>
+                                        <TextBlock x:Name="ModulesStatusText" FontSize="12" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Mouse Navigation Toggles -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Mouse Navigation" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+
+                                        <CheckBox x:Name="NativeMouseCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Enable native mouse button workspace switching"
+                                                  Margin="0,0,0,10"
+                                                  Checked="MouseToggle_Changed"
+                                                  Unchecked="MouseToggle_Changed"/>
+
+                                        <CheckBox x:Name="KeepMouseNavCheck"
+                                                  Style="{StaticResource FluentToggleSwitchStyle}"
+                                                  Content="Keep standard mouse Back/Forward navigation when not switching"
+                                                  Checked="MouseToggle_Changed"
+                                                  Unchecked="MouseToggle_Changed"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Shortcut Key Bindings (Options.Keys) -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Workspace Shortcuts" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,4"/>
+                                        <TextBlock Text="Edit shortcut text directly (using Ctrl, Alt, Shift + Key) or click Capture to record a key combination." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                        <StackPanel x:Name="KeysListStack"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- X-Mouse Button Control Mapping Instructions -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="X-Mouse Button Control Mapping Guide" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,6"/>
+                                        <TextBlock x:Name="XMouseGuideText"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap"
+                                                   LineHeight="19"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 8: TASKBAR APPEARANCE -->
+                    <ScrollViewer x:Name="TaskbarPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Taskbar Appearance" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Optional Explorer taskbar styling using effects supported on this Windows build." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource FluentButtonStyle}"
+                                        Content="Windows Colors"
+                                        VerticalAlignment="Center"
+                                        Padding="11,6"
+                                        Click="OpenColorsSettings_Click"/>
+                            </Grid>
+
+                            <Border x:Name="TaskbarUnavailableCard"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource CardElevatedBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="16">
+                                <TextBlock Text="Taskbar appearance module is unavailable in this session."
+                                           Style="{StaticResource MutedTextStyle}"/>
+                            </Border>
+
+                            <StackPanel x:Name="TaskbarContentStack">
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox x:Name="BarEnabledCheck"
+                                                      Style="{StaticResource FluentToggleSwitchStyle}"
+                                                      Content="Enable taskbar appearance customization"
+                                                      VerticalAlignment="Center"
+                                                      Checked="BarToggle_Changed"
+                                                      Unchecked="BarToggle_Changed"/>
+                                            <Button x:Name="ResetStyleButton"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource FluentButtonStyle}"
+                                                    Content="Reset Stock"
+                                                    Padding="10,5"
+                                                    Click="ResetBarStyle_Click"/>
+                                        </Grid>
+
+                                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="7"
+                                                Padding="10,7">
+                                            <StackPanel>
+                                                <TextBlock Text="Style Status" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                                                <TextBlock x:Name="StyleStatusText" FontSize="12" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Effect Selection -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Compositor Effect" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,4"/>
+                                        <TextBlock x:Name="BarEffectsCompatibilityNote"
+                                                   Text="Effects unavailable on this Windows build are disabled."
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,10"/>
+                                        <WrapPanel x:Name="BarEffectsPanel"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Tint, Opacity & Theme -->
+                                <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="Tint, Opacity &amp; Theme" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,6"/>
+                                        <TextBlock x:Name="BarAppearanceUnsupportedNote"
+                                                   Visibility="Collapsed"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   Text="Tint, opacity, and theme customization are disabled because only the Default effect is supported on this Windows build."
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,10"/>
+
+                                        <StackPanel x:Name="BarAppearanceControlsPanel">
+                                            <Grid Margin="0,0,0,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="120"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="Tint color (hex)" FontSize="12.5" FontWeight="Medium"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                        <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#101010" Margin="0,0,4,0" Tag="#101010" Click="BarTintPreset_Click"/>
+                                                        <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#000000" Margin="0,0,4,0" Tag="#000000" Click="BarTintPreset_Click"/>
+                                                        <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#1B2432" Margin="0,0,4,0" Tag="#1B2432" Click="BarTintPreset_Click"/>
+                                                        <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#F3F4F6" Tag="#F3F4F6" Click="BarTintPreset_Click"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <Border x:Name="BarTintSwatch"
+                                                        Grid.Column="1"
+                                                        Width="26"
+                                                        Height="26"
+                                                        CornerRadius="6"
+                                                        BorderBrush="{DynamicResource ControlBorderBrush}"
+                                                        BorderThickness="1"
+                                                        Margin="8,0"
+                                                        VerticalAlignment="Center"/>
+                                                <TextBox x:Name="BarTintBox"
+                                                         Grid.Column="2"
+                                                         Style="{StaticResource FluentTextBoxStyle}"
+                                                         VerticalAlignment="Center"
+                                                         LostFocus="BarTintBox_Commit"
+                                                         KeyDown="CommitOnEnter_KeyDown"/>
+                                            </Grid>
+
+                                            <Grid Margin="0,0,0,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="62"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Opacity (%)" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                                <Slider x:Name="BarOpacitySlider"
+                                                        Grid.Column="1"
+                                                        Style="{StaticResource FluentSliderStyle}"
+                                                        Minimum="0"
+                                                        Maximum="100"
+                                                        VerticalAlignment="Center"
+                                                        Margin="10,0"
+                                                        PreviewMouseUp="ModuleSliderDrag_Commit"
+                                                        LostMouseCapture="ModuleSliderDrag_Commit"
+                                                        ValueChanged="BarOpacitySlider_ValueChanged"/>
+                                                <TextBox x:Name="BarOpacityBox"
+                                                         Grid.Column="2"
+                                                         Style="{StaticResource FluentTextBoxStyle}"
+                                                         HorizontalContentAlignment="Center"
+                                                         LostFocus="BarOpacityBox_Commit"
+                                                         KeyDown="CommitOnEnter_KeyDown"/>
+                                            </Grid>
+
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="180"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="Taskbar Theme" FontSize="12.5" FontWeight="Medium"/>
+                                                    <TextBlock Text="Override or follow System taskbar theme." Style="{StaticResource MutedTextStyle}"/>
+                                                </StackPanel>
+                                                <ComboBox x:Name="BarThemeCombo"
+                                                          Grid.Column="1"
+                                                          Style="{StaticResource FluentComboBoxStyle}"
+                                                          SelectionChanged="BarThemeCombo_SelectionChanged">
+                                                    <ComboBoxItem Content="System" Tag="System"/>
+                                                    <ComboBoxItem Content="Dark" Tag="Dark"/>
+                                                    <ComboBoxItem Content="Light" Tag="Light"/>
+                                                </ComboBox>
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 9: DIAGNOSTICS & ABOUT -->
                     <ScrollViewer x:Name="DiagnosticsPanel"
                                   Visibility="Collapsed"
                                   Style="{StaticResource FluentScrollViewerStyle}"
                                   VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="0,0,8,0">
                             <TextBlock Text="Diagnostics &amp; About" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
-                            <TextBlock Text="Runtime details, monitor DPI layout, and active device counts." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,14"/>
+                            <TextBlock Text="Runtime details, monitor DPI layout, active device counts, and module status." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,14"/>
 
                             <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                                 <StackPanel>
@@ -480,6 +1077,7 @@
                                 <Button Style="{StaticResource FluentButtonStyle}" Content="Bluetooth Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenBluetoothSettings_Click"/>
                                 <Button Style="{StaticResource FluentButtonStyle}" Content="Sound Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenSoundSettings_Click"/>
                                 <Button Style="{StaticResource FluentButtonStyle}" Content="Camera Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenCameraSettings_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Colors Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenColorsSettings_Click"/>
                             </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>

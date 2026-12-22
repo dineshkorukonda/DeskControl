@@ -114,8 +114,9 @@ public class PanelTests
         await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
-    private sealed class FakeDesk : IDesk
+    internal sealed class FakeDesk : IDesk
     {
+        public IModules? Modules { get; init; }
         public Settings Config { get; } = new();
         public IReadOnlyList<Endpoint> Audio => [new("speaker","Speakers (Realtek Audio)",false,"Active",true,65,false),new("extra","HDMI",false,"Active",false,90,false),new("mic","Mic",true,"Active",true,30,false)];
         public IReadOnlyList<Camera> Cameras => [new("test","Webcam",true)];

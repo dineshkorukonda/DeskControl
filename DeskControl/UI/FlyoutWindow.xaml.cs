@@ -240,6 +240,33 @@ internal partial class FlyoutWindow : Window
         {
             Topmost = _desk.Config.Topmost;
             TopmostButton.IsChecked = _desk.Config.Topmost;
+            WorkspaceOverviewHeaderButton.Visibility = _desk.Modules is not null ? Visibility.Visible : Visibility.Collapsed;
+            if (_desk.Modules is { } modules &&
+                modules.Options.Keys.TryGetValue("Workspace overview", out var overviewKey) &&
+                !string.IsNullOrWhiteSpace(overviewKey))
+            {
+                WorkspaceOverviewHeaderButton.ToolTip = $"Workspace overview ({overviewKey})";
+            }
+            else
+            {
+                WorkspaceOverviewHeaderButton.ToolTip = "Workspace overview";
+            }
+
+            bool coreEnabled = _desk.Modules?.Options.CoreEnabled ?? true;
+            CoreDisabledCard.Visibility = coreEnabled ? Visibility.Collapsed : Visibility.Visible;
+            ProfilesCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            AudioCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            CameraCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            PeripheralsCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            RefreshHeaderButton.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            BluetoothFooterButton.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!coreEnabled)
+            {
+                StopMicMeterImmediate();
+                StopCameraImmediate();
+                return;
+            }
 
             BuildProfiles();
             BuildAudio();
@@ -1253,6 +1280,31 @@ internal partial class FlyoutWindow : Window
     {
         Dismiss();
         _openSettings();
+    }
+
+    private void WorkspaceOverviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        try
+        {
+            _desk.Modules?.Overview();
+        }
+        catch (Exception ex)
+        {
+            _notify($"Unable to open workspace overview: {ex.Message}");
+        }
+    }
+
+    private void RestoreAllWindowsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _desk.Modules?.RestoreAll();
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Unable to restore windows: {ex.Message}");
+        }
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => Dismiss();

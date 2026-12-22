@@ -13,6 +13,19 @@ internal static class NativeMethods
     public const int DwmwaWindowCornerPreference = 33;
     public const int DwmwcpRound = 2;
 
+    private const int GwlExStyle = -20;
+    private const long WsExTransparent = 0x00000020L;
+    private const long WsExToolWindow = 0x00000080L;
+    private const long WsExNoActivate = 0x08000000L;
+    private const int WmMouseActivate = 0x0021;
+    private const int MaNoActivate = 3;
+
+    private static readonly IntPtr HwndTopMost = new(-1);
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpShowWindow = 0x0040;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct PointNative
     {
@@ -65,6 +78,144 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    private static IntPtr GetWindowLongPtrSafe(IntPtr hWnd, int nIndex) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    private static void SetWindowLongPtrSafe(IntPtr hWnd, int nIndex, IntPtr value)
+    {
+        if (IntPtr.Size == 8)
+            SetWindowLongPtr64(hWnd, nIndex, value);
+        else
+            SetWindowLong32(hWnd, nIndex, value.ToInt32());
+    }
+
+    public static void MakeNonActivatingOverlay(Window window)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            long exStyle = GetWindowLongPtrSafe(hwnd, GwlExStyle).ToInt64();
+            exStyle |= WsExNoActivate | WsExToolWindow | WsExTransparent;
+            SetWindowLongPtrSafe(hwnd, GwlExStyle, new IntPtr(exStyle));
+
+            if (HwndSource.FromHwnd(hwnd) is { } src)
+                src.AddHook(NonActivatingWndProc);
+        }
+        catch
+        {
+            // Ignore extended style failures in headless/restricted hosts.
+        }
+    }
+
+    private static IntPtr NonActivatingWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmMouseActivate)
+        {
+            handled = true;
+            return new IntPtr(MaNoActivate);
+        }
+        return IntPtr.Zero;
+    }
+
+    public static (double ScaleX, double ScaleY) GetDpiScaleForRect(System.Drawing.Rectangle physicalRect)
+    {
+        try
+        {
+            var pt = new PointNative
+            {
+                X = physicalRect.Left + physicalRect.Width / 2,
+                Y = physicalRect.Top + physicalRect.Height / 2
+            };
+            var hMon = MonitorFromPoint(pt, MonitorDefaultToNearest);
+            if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, MdtEffectiveDpi, out uint dpiX, out uint dpiY) == 0 && dpiX > 0 && dpiY > 0)
+                return (dpiX / 96.0, dpiY / 96.0);
+        }
+        catch
+        {
+            // Fallback to 1.0 when shcore is unavailable.
+        }
+        return (1.0, 1.0);
+    }
+
+    public static Rect PhysicalRectToDip(System.Drawing.Rectangle physicalRect)
+    {
+        var (scaleX, scaleY) = GetDpiScaleForRect(physicalRect);
+        return new Rect(
+            physicalRect.Left / scaleX,
+            physicalRect.Top / scaleY,
+            physicalRect.Width / scaleX,
+            physicalRect.Height / scaleY);
+    }
+
+    public static void PositionOverlayInWorkArea(Window window, System.Drawing.Rectangle physicalWorkArea, int bottomMarginDip = 24)
+    {
+        var (scaleX, scaleY) = GetDpiScaleForRect(physicalWorkArea);
+        if (physicalWorkArea.Width <= 0 || physicalWorkArea.Height <= 0)
+            return;
+
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            double w = window.ActualWidth > 1 ? window.ActualWidth : 220;
+            double h = window.ActualHeight > 1 ? window.ActualHeight : 56;
+            var dipWork = PhysicalRectToDip(physicalWorkArea);
+            window.Left = dipWork.Left + Math.Max(0, (dipWork.Width - w) / 2.0);
+            window.Top = Math.Max(dipWork.Top + 12, dipWork.Bottom - h - bottomMarginDip);
+            return;
+        }
+
+        // First move onto target monitor without activating so PerMonitorV2 updates DPI scale if needed.
+        SetWindowPos(hwnd, HwndTopMost, physicalWorkArea.Left + 8, physicalWorkArea.Top + 8, 0, 0, SwpNoSize | SwpNoActivate);
+
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+        double effectiveX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : scaleX;
+        double effectiveY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : scaleY;
+
+        window.UpdateLayout();
+        int physW = (int)Math.Round((window.ActualWidth > 1 ? window.ActualWidth : 220) * effectiveX);
+        int physH = (int)Math.Round((window.ActualHeight > 1 ? window.ActualHeight : 56) * effectiveY);
+        int marginPhys = (int)Math.Round(bottomMarginDip * effectiveY);
+        int topPadPhys = (int)Math.Round(12 * effectiveY);
+
+        int physX = physicalWorkArea.Left + Math.Max(0, (physicalWorkArea.Width - physW) / 2);
+        int physY = Math.Max(physicalWorkArea.Top + topPadPhys, physicalWorkArea.Bottom - physH - marginPhys);
+
+        SetWindowPos(hwnd, HwndTopMost, physX, physY, 0, 0, SwpNoSize | SwpNoActivate | SwpShowWindow);
+    }
+
+    public static void CenterWindowInWorkArea(Window window, System.Drawing.Rectangle physicalWorkArea)
+    {
+        if (physicalWorkArea.Width <= 0 || physicalWorkArea.Height <= 0)
+            return;
+
+        var dipWork = PhysicalRectToDip(physicalWorkArea);
+        double w = window.ActualWidth > 1 ? window.ActualWidth : window.Width;
+        double h = window.ActualHeight > 1 ? window.ActualHeight : window.Height;
+        if (double.IsNaN(w) || w <= 1) w = 820;
+        if (double.IsNaN(h) || h <= 1) h = 520;
+
+        window.Left = dipWork.Left + Math.Max(12, (dipWork.Width - w) / 2.0);
+        window.Top = dipWork.Top + Math.Max(12, (dipWork.Height - h) / 2.0);
+    }
 
     public static void ApplyWindowChromeAttributes(Window window, bool dark)
     {

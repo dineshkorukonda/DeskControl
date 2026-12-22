@@ -8,6 +8,7 @@ namespace DeskControl;
 public sealed class Shell : IDisposable
 {
     private readonly IDesk _desk;
+    private readonly IModules? _modules;
     private readonly Action _exit;
     private readonly Dispatcher _dispatcher;
 
@@ -15,6 +16,11 @@ public sealed class Shell : IDisposable
     private TrayController? _tray;
     private SettingsWindow? _settingsWindow;
     private CameraPreviewWindow? _cameraWindow;
+    private WorkspaceOverviewWindow? _overviewWindow;
+    private readonly Dictionary<string, SpaceOverlayWindow> _spaceOverlays = new(StringComparer.OrdinalIgnoreCase);
+
+    internal WorkspaceOverviewWindow? OverviewWindow => _overviewWindow;
+    internal IReadOnlyDictionary<string, SpaceOverlayWindow> SpaceOverlays => _spaceOverlays;
 
     private string? _lastNotification;
     private DateTime _lastNotificationUtc = DateTime.MinValue;
@@ -26,12 +32,19 @@ public sealed class Shell : IDisposable
         ArgumentNullException.ThrowIfNull(exit);
 
         _desk = desk;
+        _modules = desk.Modules;
         _exit = exit;
         _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
         _desk.Changed += OnDeskChanged;
         _desk.Message += OnDeskMessage;
         _desk.MediaStopped += OnMediaStopped;
+        if (_modules is not null)
+        {
+            _modules.OverviewRequested += OnModulesOverviewRequested;
+            _modules.Switched += OnModulesSwitched;
+            _modules.Changed += OnModulesChanged;
+        }
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         if (_dispatcher.CheckAccess())
@@ -171,7 +184,94 @@ public sealed class Shell : IDisposable
         _flyout?.ApplyTheme(isDark);
         _settingsWindow?.ApplyTheme(isDark);
         _cameraWindow?.ApplyTheme(isDark);
+        _overviewWindow?.UpdateThemeSetting(_desk.Config.Theme);
+        foreach (var overlay in _spaceOverlays.Values)
+            overlay.ApplyTheme(isDark);
         _tray?.ApplyTheme(isDark);
+    }
+
+    private void OnModulesOverviewRequested(string displayId)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _modules is null) return;
+
+        if (_dispatcher.CheckAccess())
+            OpenOverviewCore(displayId);
+        else
+            _dispatcher.BeginInvoke(() => OpenOverviewCore(displayId));
+    }
+
+    private void OpenOverviewCore(string? displayId)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _modules is null) return;
+
+        _flyout?.Dismiss();
+
+        if (_overviewWindow is { IsLoaded: true })
+        {
+            _overviewWindow.FocusDisplayAndRefresh(displayId);
+            if (_overviewWindow.WindowState == WindowState.Minimized)
+                _overviewWindow.WindowState = WindowState.Normal;
+            _overviewWindow.Activate();
+            if (PresentationSource.FromVisual(_overviewWindow) is System.Windows.Interop.HwndSource src)
+                NativeMethods.SetForegroundWindow(src.Handle);
+            return;
+        }
+
+        _overviewWindow = new WorkspaceOverviewWindow(_modules, _desk.Config.Theme, Notify, displayId);
+        _overviewWindow.Closed += (_, _) => _overviewWindow = null;
+        _overviewWindow.Show();
+        _overviewWindow.Activate();
+        if (PresentationSource.FromVisual(_overviewWindow) is System.Windows.Interop.HwndSource createdSrc)
+            NativeMethods.SetForegroundWindow(createdSrc.Handle);
+    }
+
+    private void OnModulesSwitched(SpaceNotice notice)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || notice is null) return;
+
+        if (_dispatcher.CheckAccess())
+            ShowSpaceOverlayCore(notice);
+        else
+            _dispatcher.BeginInvoke(() => ShowSpaceOverlayCore(notice));
+    }
+
+    private void ShowSpaceOverlayCore(SpaceNotice notice)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        string key = string.IsNullOrWhiteSpace(notice.Display.Id) ? "__default" : notice.Display.Id;
+        bool isDark = ThemeManager.ResolveIsDark(_desk.Config.Theme);
+
+        if (!_spaceOverlays.TryGetValue(key, out var overlay) || !overlay.IsLoaded)
+        {
+            overlay = new SpaceOverlayWindow(isDark);
+            overlay.Closed += (_, _) => _spaceOverlays.Remove(key);
+            _spaceOverlays[key] = overlay;
+        }
+
+        overlay.ShowNotice(notice, isDark);
+    }
+
+    private void OnModulesChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_dispatcher.CheckAccess())
+            RefreshModulesWindows();
+        else
+            _dispatcher.BeginInvoke(RefreshModulesWindows);
+    }
+
+    private void RefreshModulesWindows()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_flyout is { IsVisible: true, WindowState: not WindowState.Minimized })
+            _flyout.RefreshAll();
+        if (_overviewWindow is { IsLoaded: true, IsVisible: true, WindowState: not WindowState.Minimized })
+            _overviewWindow.NotifyModulesChanged();
+        if (_settingsWindow is { IsLoaded: true })
+            _settingsWindow.RefreshLiveModuleStatus();
     }
 
     private void OnDeskChanged()
@@ -249,6 +349,12 @@ public sealed class Shell : IDisposable
         _desk.Changed -= OnDeskChanged;
         _desk.Message -= OnDeskMessage;
         _desk.MediaStopped -= OnMediaStopped;
+        if (_modules is not null)
+        {
+            _modules.OverviewRequested -= OnModulesOverviewRequested;
+            _modules.Switched -= OnModulesSwitched;
+            _modules.Changed -= OnModulesChanged;
+        }
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
 
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
@@ -268,6 +374,13 @@ public sealed class Shell : IDisposable
         _cameraWindow?.StopPreviewImmediate();
         _cameraWindow?.Close();
         _cameraWindow = null;
+
+        _overviewWindow?.Close();
+        _overviewWindow = null;
+
+        foreach (var overlay in _spaceOverlays.Values.ToList())
+            overlay.CloseImmediate();
+        _spaceOverlays.Clear();
 
         _settingsWindow?.Close();
         _settingsWindow = null;

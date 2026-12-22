@@ -1,0 +1,96 @@
+<Window x:Class="DeskControl.UI.SpaceOverlayWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeskControl Space Notice"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Focusable="False"
+        IsHitTestVisible="False">
+    <Border x:Name="RootCard"
+            MinWidth="188"
+            MaxWidth="320"
+            Margin="10"
+            Padding="14,10"
+            CornerRadius="12"
+            Background="{DynamicResource ShellBackgroundBrush}"
+            BorderBrush="{DynamicResource ShellOuterBorderBrush}"
+            BorderThickness="1"
+            Opacity="0"
+            SnapsToDevicePixels="True">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="CardSlideTransform" Y="8"/>
+        </Border.RenderTransform>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Accent marker -->
+            <Border Grid.RowSpan="2"
+                    Width="4"
+                    CornerRadius="2"
+                    Margin="0,2,10,2"
+                    Background="{DynamicResource AccentBrush}"/>
+
+            <!-- Space Name -->
+            <TextBlock x:Name="NoticeNameText"
+                       Grid.Row="0"
+                       Grid.Column="1"
+                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"/>
+
+            <!-- Position Pill -->
+            <Border Grid.Row="0"
+                    Grid.Column="2"
+                    Margin="12,0,0,0"
+                    Padding="7,2"
+                    CornerRadius="6"
+                    Background="{DynamicResource AccentSubtleBrush}"
+                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+                <TextBlock x:Name="PositionText"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}"/>
+            </Border>
+
+            <!-- Monitor Label + Space Dots -->
+            <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,5,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="DisplayNameText"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0"/>
+
+                <StackPanel x:Name="DotsPanel"
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

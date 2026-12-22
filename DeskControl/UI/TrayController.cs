@@ -109,12 +109,14 @@ internal sealed class TrayController : IDisposable
         };
 
         var itemStyle = (Style)_menuResources["FluentMenuItemStyle"];
+        bool coreEnabled = _desk.Modules?.Options.CoreEnabled ?? true;
 
-        // Profiles submenu
+        // Profiles submenu (disabled when CoreEnabled is false)
         var profilesItem = new MenuItem
         {
             Header = "Profiles",
-            Style = itemStyle
+            Style = itemStyle,
+            IsEnabled = coreEnabled
         };
         if (_desk.Config.Profiles.Count == 0)
         {
@@ -143,6 +145,23 @@ internal sealed class TrayController : IDisposable
         }
         menu.Items.Add(profilesItem);
 
+        if (_desk.Modules is { } modules)
+        {
+            var overviewItem = new MenuItem { Header = "Workspace Overview", Style = itemStyle };
+            overviewItem.Click += (_, _) =>
+            {
+                _getFlyout()?.Dismiss();
+                modules.Overview();
+            };
+            menu.Items.Add(overviewItem);
+
+            var restoreItem = new MenuItem { Header = "Restore All Windows", Style = itemStyle };
+            restoreItem.Click += (_, _) => modules.RestoreAll();
+            menu.Items.Add(restoreItem);
+
+            menu.Items.Add(new Separator { Margin = new Thickness(6, 3, 6, 3) });
+        }
+
         var openItem = new MenuItem { Header = "Open DeskControl", Style = itemStyle };
         openItem.Click += (_, _) => _openFlyout();
         menu.Items.Add(openItem);
@@ -155,7 +174,12 @@ internal sealed class TrayController : IDisposable
         };
         menu.Items.Add(settingsItem);
 
-        var refreshItem = new MenuItem { Header = "Refresh Devices", Style = itemStyle };
+        var refreshItem = new MenuItem
+        {
+            Header = "Refresh Devices",
+            Style = itemStyle,
+            IsEnabled = coreEnabled
+        };
         refreshItem.Click += (_, _) => _desk.Refresh();
         menu.Items.Add(refreshItem);
 
