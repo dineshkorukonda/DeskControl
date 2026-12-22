@@ -1,22 +1,13 @@
+# Verification for 0.6.0
+
+- Simulated side buttons 5 and 4 through the restored mouse profile. Windows switched the two displays together to Desktop 2 and back to Desktop 1. No physical button press was tested.
+- Automated tests exercise settings migration, delayed Explorer availability, taskbar reset and the remaining settings controls. No Windows reboot or sign-out was performed.
+
 # Verification for 0.5.0
 
 - Windows 11 build 26300.10253, 1920×1080 landscape and 1080×1920 portrait. Sampled five background pixels per taskbar through Windows screen capture. Both stock samples were uniformly #1C1C1C. Clear showed distinct wallpaper pixels on each monitor. Solid matched #2D4D82 on both. Tint and blur produced distinct samples. Acrylic matched clear even with two different high-opacity tints, so it remains disabled.
 - Used Windows UI Automation to select effects in DeskControl settings. The opacity slider changed the measured color on both monitors and persisted 30 percent. Reset stopped the helper and restored the stock samples.
 - A separate test host exercised the production adapter, including abnormal host termination without disposal. Windows terminated the child and both taskbars returned to their original samples. Explorer stayed responsive with the same process ID. No live Explorer restart, Windows upgrade or dock removal was performed.
-
-# Verification for 0.4.1
-
-- On the two-display Windows 11 workstation, the previous release could bring back an overview on another native desktop. Clicking a card selected the workspace without requesting focus for that card. The updated overview closes on selection and checks the chosen window's identity before restoring it.
-- Windows input and UI Automation checks exercised opening the overview, clicking Testing, restoring a named test window and verifying its foreground handle, and dragging it between workspaces and physical monitors. The maximized Edge window returned to its original state. A shortcut test with the overview open also passed. A repeat was interrupted by a native desktop change. Recovery was checked afterward.
-- All nine settings sections were selected through Windows UI Automation. Read-only hardware scans detected the Echo Dot, laptop audio, one camera, the receiver and both external displays. The disconnected EarPods prevented Meeting activation. The receiver supplied no battery percentage. Both taskbars reported XAML with Windows transparency on. Custom effects remain unavailable.
-- Automated coverage includes a WPF card click with an intervening refresh, denied focus, user-minimized windows, fallback focus, crash recovery and display changes. Live audio rerouting, camera and microphone capture, physical mouse buttons, dock removal, suspend and Explorer restart were excluded.
-
-# Verification for 0.4.0
-
-- Windows 11 build 26300.10253. The Release suite with DESKCONTROL_SCAN_TEST enabled passed 40 tests. Live audio route switching was skipped to preserve the current defaults.
-- `dotnet run --project tools/SpacesHarness -c Release` exercised disposable windows on two physical displays, including 12 rapid switches, a cross-display move, maximized and user-minimized states, forced controller termination and restart recovery. Access was restricted to the test windows.
-- Simulated tests cover dock changes, unavailable windows, assignment and pin behavior, rule matching, shortcut conflicts, settings initialization and recovery retry. Both actual taskbars exposed XAML content bridges. The compatibility check was read-only.
-- Physical side buttons, real dock removal, sleep and resume, mixed scaling, Explorer restart, live notification behavior, physical camera preview, real application taskbar and Alt+Tab interactions and native snap groups were not verified in this release.
 
 # Verification for 0.3.0
 

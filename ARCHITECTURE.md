@@ -1,12 +1,10 @@
 # Architecture
 
-## Desktop modules
+## Core and taskbar appearance
 
-The WPF host owns Core, DeskSpaces and DeskStyle. Module options, workspace collections, focus history, rules and the recovery journal live in `%LOCALAPPDATA%\DeskControl\workspaces.json`. Core keeps its existing settings file. Workspace state is replaced atomically. Titles are used in memory for matching and display. Only explicit rule filters are persisted as matching text.
+The WPF host coordinates Core and DeskStyle. The core switch and taskbar preferences are saved atomically in `%LOCALAPPDATA%\DeskControl\modules.json`. On upgrade, the app imports just these options once. Device preferences and sign-in launch are stored in `settings.json`.
 
-Windows virtual desktops span monitors. DeskSpaces groups ordinary windows by monitor and workspace ID instead. SpaceEngine journals each pending minimization before calling IWindowPlatform. Only journaled windows qualify for restoration. An assignment uses the process ID, start time and window handle. WindowPlatform checks identity and access before operations, and uses asynchronous Win32 calls with bounded confirmation. Windows remain accessible through Explorer.
-
-SpaceInputs registers hotkeys and optionally listens for side buttons. It queues the original pointer coordinates for dispatch. The dispatcher serializes switches and coalesces WinEvent, display and power notifications. Monitor identity uses EDID where available. On disconnect Windows handles relocation while the engine retains assignments and releases minimized windows. On reconnect the engine scales saved bounds to the new working area.
+A per-user Run entry starts DeskControl with `--tray` when sign-in launch is enabled. A bounded startup timer retries taskbar detection for up to 45 seconds if Explorer starts late. Device initialization proceeds independently.
 
 IBarService isolates the Explorer probe and optional PortableStyle adapter. The app verifies the packaged archive before extracting the official TranslucentTB program to its own local data folder. The adapter writes the helper's portable JSON settings and manages only its own child process. The helper implements Explorer integration, taskbar discovery, event handling and restoration. Normal shutdown sends a close request to the verified child window. A Windows job object ties the helper lifetime to DeskControl. No second startup entry is created.
 

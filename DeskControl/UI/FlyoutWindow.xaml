@@ -64,20 +64,6 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="WorkspaceOverviewHeaderButton"
-                                Style="{StaticResource FluentGhostButtonStyle}"
-                                Width="28" Height="28"
-                                Margin="0,0,2,0"
-                                Visibility="Collapsed"
-                                AutomationProperties.Name="Workspace overview"
-                                ToolTip="Workspace overview"
-                                Click="WorkspaceOverviewButton_Click">
-                            <Path Width="13" Height="13" Stretch="Uniform"
-                                  Stroke="{DynamicResource TextSecondaryBrush}"
-                                  StrokeThickness="1.7"
-                                  Data="M 3 4.5 A 1.5 1.5 0 0 1 4.5 3 L 10 3 A 1.5 1.5 0 0 1 11.5 4.5 L 11.5 10 A 1.5 1.5 0 0 1 10 11.5 L 4.5 11.5 A 1.5 1.5 0 0 1 3 10 Z M 13.5 4.5 A 1.5 1.5 0 0 1 15 3 L 19.5 3 A 1.5 1.5 0 0 1 21 4.5 L 21 10 A 1.5 1.5 0 0 1 19.5 11.5 L 15 11.5 A 1.5 1.5 0 0 1 13.5 10 Z M 3 15 A 1.5 1.5 0 0 1 4.5 13.5 L 19.5 13.5 A 1.5 1.5 0 0 1 21 15 L 21 19.5 A 1.5 1.5 0 0 1 19.5 21 L 4.5 21 A 1.5 1.5 0 0 1 3 19.5 Z"/>
-                        </Button>
-
                         <ToggleButton x:Name="TopmostButton"
                                       AutomationProperties.Name="Always on top"
                                       ToolTip="Keep window always on top"
@@ -213,27 +199,15 @@
                                        Style="{StaticResource TitleTextStyle}"
                                        FontSize="13.5"
                                        Margin="0,0,0,4"/>
-                            <TextBlock Text="Audio, camera, peripheral, and profile controls are hidden. Workspaces, taskbar appearance, and settings remain available."
+                            <TextBlock Text="Audio, camera, peripheral, and profile controls are hidden. Taskbar appearance and settings remain available."
                                        Style="{StaticResource MutedTextStyle}"
                                        TextWrapping="Wrap"
                                        Margin="0,0,0,12"/>
                             <WrapPanel>
-                                <Button x:Name="CoreDisabledOverviewButton"
-                                        Style="{StaticResource FluentAccentButtonStyle}"
-                                        Content="Workspace Overview"
-                                        Padding="12,6"
-                                        Margin="0,0,8,0"
-                                        Click="WorkspaceOverviewButton_Click"/>
-                                <Button x:Name="CoreDisabledRestoreButton"
-                                        Style="{StaticResource FluentButtonStyle}"
-                                        Content="Restore All Windows"
-                                        Padding="11,6"
-                                        Margin="0,0,8,0"
-                                        Click="RestoreAllWindowsButton_Click"/>
                                 <Button x:Name="CoreDisabledSettingsButton"
-                                        Style="{StaticResource FluentButtonStyle}"
+                                        Style="{StaticResource FluentAccentButtonStyle}"
                                         Content="Settings"
-                                        Padding="11,6"
+                                        Padding="12,6"
                                         Click="SettingsButton_Click"/>
                             </WrapPanel>
                         </StackPanel>

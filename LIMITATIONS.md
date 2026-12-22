@@ -1,10 +1,7 @@
 # Known limitations
 
-## Desktop modules
+## Taskbar appearance
 
-- DeskSpaces uses minimization. Taskbar buttons, previews and Alt+Tab remain under Windows control. Manually restoring an inactive window brings it into the current workspace by default. Optional follow activation switches its monitor instead. A notification alone does not trigger a switch. Windows can grant an app foreground focus independently.
-- Focus restoration, native snap grouping, hung applications and mixed-DPI sizing depend on Windows and the application. Elevated, inaccessible, shell, security, owned, cloaked and non-minimizable windows are excluded. Pinning covers all workspaces of one monitor. Individual assignments last for the lifetime of the window. Use rules for relaunched applications.
-- Monitor identities can change with a different dock or port when serial information is missing. Disconnect handling relies on Windows moving windows to a remaining monitor. Recovery after abrupt termination runs at the next launch. Normally minimized windows remain minimized.
 - DeskStyle applies one appearance to all Windows 11 XAML taskbars. Acrylic rendered like clear on build 26300.10253 and is disabled. Per-monitor effects and independent taskbar themes are unavailable. The Windows transparency preference remains system-wide.
 - Custom styling requires the bundled TranslucentTB x64 archive, Microsoft.UI.Xaml.2.8 (8.2501.31001.0 or newer) and Microsoft.VCLibs.140.00 (14.0.33519.0 or newer). Its Explorer integration can be affected by Windows updates or other shell customization tools. While running it registers Ctrl+Alt+Shift+F1 for its internal refresh. If another copy is running, exit it and toggle DeskStyle off and on.
 

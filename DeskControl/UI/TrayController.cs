@@ -145,23 +145,6 @@ internal sealed class TrayController : IDisposable
         }
         menu.Items.Add(profilesItem);
 
-        if (_desk.Modules is { } modules)
-        {
-            var overviewItem = new MenuItem { Header = "Workspace Overview", Style = itemStyle };
-            overviewItem.Click += (_, _) =>
-            {
-                _getFlyout()?.Dismiss();
-                modules.Overview();
-            };
-            menu.Items.Add(overviewItem);
-
-            var restoreItem = new MenuItem { Header = "Restore All Windows", Style = itemStyle };
-            restoreItem.Click += (_, _) => modules.RestoreAll();
-            menu.Items.Add(restoreItem);
-
-            menu.Items.Add(new Separator { Margin = new Thickness(6, 3, 6, 3) });
-        }
-
         var openItem = new MenuItem { Header = "Open DeskControl", Style = itemStyle };
         openItem.Click += (_, _) => _openFlyout();
         menu.Items.Add(openItem);

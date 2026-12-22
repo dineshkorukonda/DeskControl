@@ -35,20 +35,14 @@ internal partial class SettingsWindow : Window
         }
     }
     private Profile? _selectedProfile;
-    private string? _capturingActionKey;
     private bool _barSliderNeedsCommit;
     private BarEffect? _checkedEffectInProgress;
-    private readonly Dictionary<string, TextBox> _keyTextBoxes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Button> _keyCaptureButtons = new(StringComparer.Ordinal);
     private readonly Dictionary<BarEffect, BarEffectCard> _barEffectCards = new();
 
     private sealed record BarEffectCard(RadioButton Button, TextBlock Title, TextBlock Subtitle);
 
     private sealed record DeviceSelectItem(string? Id, string Label);
     private sealed record DeviceEntry(string Id, string OriginalName, string Kind);
-    private sealed record DisplayChoice(string Id, string Label);
-    private sealed record SpaceChoice(string Id, string Label);
-    private sealed record WindowPickerChoice(AppWindow? Window, string Label);
 
     public SettingsWindow(IDesk desk, Action onConfigSaved, Action onThemeChanged, Action<string> notify)
     {
@@ -92,8 +86,6 @@ internal partial class SettingsWindow : Window
             LoadCameraTab();
             LoadDevicesTab();
             LoadProfilesTab();
-            LoadWorkspacesTab();
-            LoadMouseKeysTab();
             LoadTaskbarTab();
             RefreshDiagnostics();
         });
@@ -123,33 +115,9 @@ internal partial class SettingsWindow : Window
                 CoreEnabledCheck.IsChecked = modules.Options.CoreEnabled;
                 ApplyCoreEnabledState(modules.Options.CoreEnabled);
             }
-            if (!SpacesEnabledCheck.IsKeyboardFocusWithin)
-                SpacesEnabledCheck.IsChecked = modules.Options.SpacesEnabled;
-            if (!SpacesCycleCheck.IsKeyboardFocusWithin)
-                SpacesCycleCheck.IsChecked = modules.Options.Cycle;
-            if (!SpacesFollowCheck.IsKeyboardFocusWithin)
-                SpacesFollowCheck.IsChecked = modules.Options.FollowActivation;
-            if (!SpacesOverlayCheck.IsKeyboardFocusWithin)
-                SpacesOverlayCheck.IsChecked = modules.Options.Overlay;
-            if (!NativeMouseCheck.IsKeyboardFocusWithin)
-                NativeMouseCheck.IsChecked = modules.Options.NativeMouse;
-            if (!KeepMouseNavCheck.IsKeyboardFocusWithin)
-                KeepMouseNavCheck.IsChecked = modules.Options.KeepMouseNavigation;
             if (!BarEnabledCheck.IsKeyboardFocusWithin)
                 BarEnabledCheck.IsChecked = modules.Options.Bar.Enabled;
 
-            foreach (var kv in _keyTextBoxes)
-            {
-                if (!kv.Value.IsKeyboardFocusWithin && modules.Options.Keys.TryGetValue(kv.Key, out var val))
-                {
-                    string expected = val ?? string.Empty;
-                    if (!string.Equals(kv.Value.Text, expected, StringComparison.Ordinal))
-                        kv.Value.Text = expected;
-                }
-            }
-
-            UpdateModulesStatusBanner(modules);
-            BuildXMouseInstructions(modules);
             UpdateStyleStatusBanner(modules);
             UpdateBarEffectCards(modules);
             UpdateBarAppearanceAvailability(modules);
@@ -180,25 +148,9 @@ internal partial class SettingsWindow : Window
                     BarBlurRadiusBox.Text = blurText;
             }
 
-            // Refresh open-window picker & display/space combos only when user is not actively typing/picking in Add Rule.
-            if (!IsEditingRuleInputs() && !RuleWindowPickerCombo.IsDropDownOpen && !RuleDisplayCombo.IsDropDownOpen && !RuleSpaceCombo.IsDropDownOpen)
-            {
-                LoadRulePickers(modules);
-            }
-
             if (NavDiagnostics.IsChecked == true)
                 RefreshDiagnostics();
         });
-    }
-
-    private bool IsEditingRuleInputs()
-    {
-        return RulePathBox.IsKeyboardFocusWithin
-            || RuleIdentityBox.IsKeyboardFocusWithin
-            || RuleClassBox.IsKeyboardFocusWithin
-            || RuleTitleBox.IsKeyboardFocusWithin
-            || RuleCustomDisplayBox.IsKeyboardFocusWithin
-            || RuleCustomSpaceBox.IsKeyboardFocusWithin;
     }
 
     private void LoadGeneralTab()
@@ -478,465 +430,6 @@ internal partial class SettingsWindow : Window
         ProfileCameraCombo.DisplayMemberPath = nameof(DeviceSelectItem.Label);
         ProfileCameraCombo.SelectedItem = cams.FirstOrDefault(c => string.Equals(c.Id, p.CameraId, StringComparison.OrdinalIgnoreCase)) ?? cams[0];
     }
-
-    #region Workspaces Tab
-
-    private void LoadWorkspacesTab()
-    {
-        var modules = _desk.Modules;
-        bool hasModules = modules is not null;
-        WorkspacesHeaderActions.Visibility = hasModules ? Visibility.Visible : Visibility.Collapsed;
-        WorkspacesUnavailableCard.Visibility = hasModules ? Visibility.Collapsed : Visibility.Visible;
-        WorkspacesContentStack.Visibility = hasModules ? Visibility.Visible : Visibility.Collapsed;
-        if (modules is null) return;
-
-        var opts = modules.Options;
-        SpacesEnabledCheck.IsChecked = opts.SpacesEnabled;
-        SpacesCycleCheck.IsChecked = opts.Cycle;
-        SpacesFollowCheck.IsChecked = opts.FollowActivation;
-        SpacesOverlayCheck.IsChecked = opts.Overlay;
-
-        int overlayMs = Math.Clamp(opts.OverlayMs, 250, 4000);
-        OverlayMsSlider.Value = overlayMs;
-        OverlayMsBox.Text = opts.OverlayMs.ToString();
-
-        RebuildRulesList(modules);
-        LoadRulePickers(modules);
-    }
-
-    private void LoadRulePickers(IModules modules)
-    {
-        var windowChoices = new List<WindowPickerChoice> { new(null, "Fill from open window...") };
-        foreach (var mon in modules.Monitors)
-        {
-            foreach (var wc in mon.Windows)
-            {
-                string title = string.IsNullOrWhiteSpace(wc.Window.Title) ? wc.Window.Identity : wc.Window.Title;
-                string label = $"{title} ({mon.Display.Name})";
-                windowChoices.Add(new WindowPickerChoice(wc.Window, label));
-            }
-        }
-        RuleWindowPickerCombo.ItemsSource = windowChoices;
-        RuleWindowPickerCombo.DisplayMemberPath = nameof(WindowPickerChoice.Label);
-        RuleWindowPickerCombo.SelectedIndex = 0;
-
-        string? prevDisplay = (RuleDisplayCombo.SelectedItem as DisplayChoice)?.Id;
-        var displays = modules.Monitors
-            .Select(m => new DisplayChoice(m.Display.Id, string.IsNullOrWhiteSpace(m.Display.Name) ? m.Display.Id : m.Display.Name))
-            .ToList();
-        RuleDisplayCombo.ItemsSource = displays;
-        RuleDisplayCombo.DisplayMemberPath = nameof(DisplayChoice.Label);
-        if (displays.Count > 0)
-        {
-            var match = displays.FirstOrDefault(d => string.Equals(d.Id, prevDisplay, StringComparison.OrdinalIgnoreCase)) ?? displays[0];
-            RuleDisplayCombo.SelectedItem = match;
-            LoadRuleSpacesForDisplay(modules, match.Id);
-        }
-        else
-        {
-            RuleSpaceCombo.ItemsSource = Array.Empty<SpaceChoice>();
-        }
-    }
-
-    private void LoadRuleSpacesForDisplay(IModules modules, string? displayId)
-    {
-        string? prevSpace = (RuleSpaceCombo.SelectedItem as SpaceChoice)?.Id;
-        var mon = modules.Monitors.FirstOrDefault(m => string.Equals(m.Display.Id, displayId, StringComparison.OrdinalIgnoreCase));
-        var spaces = mon?.Spaces
-            .Select(s => new SpaceChoice(s.Id, string.IsNullOrWhiteSpace(s.Name) ? s.Id : s.Name))
-            .ToList() ?? [];
-
-        RuleSpaceCombo.ItemsSource = spaces;
-        RuleSpaceCombo.DisplayMemberPath = nameof(SpaceChoice.Label);
-        if (spaces.Count > 0)
-        {
-            RuleSpaceCombo.SelectedItem = spaces.FirstOrDefault(s => string.Equals(s.Id, prevSpace, StringComparison.Ordinal)) ?? spaces[0];
-        }
-    }
-
-    private void RebuildRulesList(IModules modules)
-    {
-        RulesListStack.Children.Clear();
-        var rules = modules.Options.Rules;
-        if (rules.Count == 0)
-        {
-            RulesListStack.Children.Add(new TextBlock
-            {
-                Text = "No placement rules configured yet.",
-                Style = (Style)Resources["MutedTextStyle"],
-                Margin = new Thickness(2, 2, 2, 4)
-            });
-            return;
-        }
-
-        foreach (var rule in rules.ToList())
-        {
-            var r = rule;
-            var row = new Border
-            {
-                Margin = new Thickness(0, 0, 0, 6),
-                Padding = new Thickness(10, 8, 10, 8),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1)
-            };
-            row.SetResourceReference(Border.BackgroundProperty, "CardBackgroundBrush");
-            row.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
-
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var matchers = new List<string>();
-            if (!string.IsNullOrWhiteSpace(r.Path)) matchers.Add($"Path: {r.Path}");
-            if (!string.IsNullOrWhiteSpace(r.Identity)) matchers.Add($"Identity: {r.Identity}");
-            if (!string.IsNullOrWhiteSpace(r.ClassName)) matchers.Add($"Class: {r.ClassName}");
-            if (!string.IsNullOrWhiteSpace(r.TitleContains)) matchers.Add($"Title: \"{r.TitleContains}\"");
-            if (matchers.Count == 0) matchers.Add("(Any window)");
-
-            string targetLabel = FormatRuleTarget(modules, r.DisplayId, r.SpaceId);
-
-            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var mainTxt = new TextBlock
-            {
-                Text = string.Join("  ·  ", matchers),
-                FontSize = 12,
-                FontWeight = FontWeights.Medium,
-                TextWrapping = TextWrapping.Wrap
-            };
-            textStack.Children.Add(mainTxt);
-
-            var targetTxt = new TextBlock
-            {
-                Text = $"Assign to {targetLabel}",
-                FontSize = 11,
-                Margin = new Thickness(0, 2, 0, 0)
-            };
-            targetTxt.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
-            textStack.Children.Add(targetTxt);
-            grid.Children.Add(textStack);
-
-            var delBtn = new Button
-            {
-                Style = (Style)Resources["FluentButtonStyle"],
-                Content = "Delete",
-                Padding = new Thickness(9, 4, 9, 4),
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0)
-            };
-            delBtn.Click += (_, _) =>
-            {
-                int idx = modules.Options.Rules.IndexOf(r);
-                modules.Options.Rules.Remove(r);
-                if (!SaveModulesChanges())
-                {
-                    if (idx >= 0 && idx <= modules.Options.Rules.Count)
-                        modules.Options.Rules.Insert(idx, r);
-                    else
-                        modules.Options.Rules.Add(r);
-                    return;
-                }
-                RebuildRulesList(modules);
-            };
-            Grid.SetColumn(delBtn, 1);
-            grid.Children.Add(delBtn);
-
-            row.Child = grid;
-            RulesListStack.Children.Add(row);
-        }
-    }
-
-    private static string FormatRuleTarget(IModules modules, string displayId, string spaceId)
-    {
-        var mon = modules.Monitors.FirstOrDefault(m => string.Equals(m.Display.Id, displayId, StringComparison.OrdinalIgnoreCase));
-        string dispName = mon is not null && !string.IsNullOrWhiteSpace(mon.Display.Name) ? mon.Display.Name : displayId;
-        var sp = mon?.Spaces.FirstOrDefault(s => string.Equals(s.Id, spaceId, StringComparison.Ordinal));
-        string spName = sp is not null && !string.IsNullOrWhiteSpace(sp.Name) ? sp.Name : spaceId;
-        return $"{dispName} → {spName}";
-    }
-
-    #endregion
-
-    #region Mouse & Keyboard Tab
-
-    private void LoadMouseKeysTab()
-    {
-        var modules = _desk.Modules;
-        bool hasModules = modules is not null;
-        MouseKeysUnavailableCard.Visibility = hasModules ? Visibility.Collapsed : Visibility.Visible;
-        MouseKeysContentStack.Visibility = hasModules ? Visibility.Visible : Visibility.Collapsed;
-        if (modules is null) return;
-
-        NativeMouseCheck.IsChecked = modules.Options.NativeMouse;
-        KeepMouseNavCheck.IsChecked = modules.Options.KeepMouseNavigation;
-
-        UpdateModulesStatusBanner(modules);
-        RebuildKeysList(modules);
-        BuildXMouseInstructions(modules);
-    }
-
-    private void UpdateModulesStatusBanner(IModules modules)
-    {
-        string status = string.IsNullOrWhiteSpace(modules.Status) ? "Ready" : modules.Status;
-        ModulesStatusText.Text = status;
-
-        bool hasConflict = status.Contains("conflict", StringComparison.OrdinalIgnoreCase)
-            || status.Contains("error", StringComparison.OrdinalIgnoreCase)
-            || status.Contains("fail", StringComparison.OrdinalIgnoreCase)
-            || status.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
-
-        if (hasConflict)
-        {
-            ModulesStatusBanner.SetResourceReference(Border.BackgroundProperty, "WarningSubtleBrush");
-            ModulesStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningBrush");
-        }
-        else
-        {
-            ModulesStatusBanner.SetResourceReference(Border.BackgroundProperty, "CardElevatedBrush");
-            ModulesStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        }
-    }
-
-    private void RebuildKeysList(IModules modules)
-    {
-        KeysListStack.Children.Clear();
-        _keyTextBoxes.Clear();
-        _keyCaptureButtons.Clear();
-        _capturingActionKey = null;
-
-        var keys = modules.Options.Keys;
-        if (keys.Count == 0)
-        {
-            KeysListStack.Children.Add(new TextBlock
-            {
-                Text = "No configurable workspace actions reported.",
-                Style = (Style)Resources["MutedTextStyle"]
-            });
-            return;
-        }
-
-        foreach (var kv in keys)
-        {
-            string actionKey = kv.Key;
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var labelStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            labelStack.Children.Add(new TextBlock
-            {
-                Text = actionKey,
-                FontSize = 12.5,
-                FontWeight = FontWeights.Medium,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            row.Children.Add(labelStack);
-
-            var box = new TextBox
-            {
-                Style = (Style)Resources["FluentTextBoxStyle"],
-                Text = kv.Value ?? string.Empty,
-                ToolTip = "Type a shortcut (e.g. Ctrl+Alt+Left) or click Capture"
-            };
-            box.LostFocus += (_, _) => CommitKeyBinding(actionKey, box.Text);
-            box.KeyDown += (_, e) =>
-            {
-                if (e.Key == Key.Enter)
-                {
-                    CommitKeyBinding(actionKey, box.Text);
-                    Keyboard.ClearFocus();
-                    e.Handled = true;
-                }
-            };
-            box.PreviewKeyDown += (_, e) =>
-            {
-                if (string.Equals(_capturingActionKey, actionKey, StringComparison.Ordinal))
-                    HandleShortcutCaptureKeyDown(actionKey, box, e);
-            };
-            Grid.SetColumn(box, 1);
-            row.Children.Add(box);
-            _keyTextBoxes[actionKey] = box;
-
-            var captureBtn = new Button
-            {
-                Style = (Style)Resources["FluentButtonStyle"],
-                Content = "Capture",
-                Padding = new Thickness(9, 5, 9, 5),
-                Margin = new Thickness(6, 0, 0, 0),
-                FontSize = 11.5
-            };
-            captureBtn.Click += (_, _) => ToggleShortcutCapture(actionKey);
-            Grid.SetColumn(captureBtn, 2);
-            row.Children.Add(captureBtn);
-            _keyCaptureButtons[actionKey] = captureBtn;
-
-            var clearBtn = new Button
-            {
-                Style = (Style)Resources["FluentButtonStyle"],
-                Content = "Clear",
-                Padding = new Thickness(9, 5, 9, 5),
-                Margin = new Thickness(6, 0, 0, 0),
-                FontSize = 11.5
-            };
-            clearBtn.Click += (_, _) =>
-            {
-                _capturingActionKey = null;
-                UpdateCaptureButtonVisuals();
-                box.Text = string.Empty;
-                CommitKeyBinding(actionKey, string.Empty);
-            };
-            Grid.SetColumn(clearBtn, 3);
-            row.Children.Add(clearBtn);
-
-            KeysListStack.Children.Add(row);
-        }
-    }
-
-    private void ToggleShortcutCapture(string actionKey)
-    {
-        if (string.Equals(_capturingActionKey, actionKey, StringComparison.Ordinal))
-        {
-            _capturingActionKey = null;
-            UpdateCaptureButtonVisuals();
-            return;
-        }
-
-        _capturingActionKey = actionKey;
-        UpdateCaptureButtonVisuals();
-        if (_keyTextBoxes.TryGetValue(actionKey, out var box))
-            box.Focus();
-    }
-
-    private void UpdateCaptureButtonVisuals()
-    {
-        foreach (var kv in _keyCaptureButtons)
-        {
-            bool active = string.Equals(kv.Key, _capturingActionKey, StringComparison.Ordinal);
-            kv.Value.Content = active ? "Press keys..." : "Capture";
-            if (active)
-                kv.Value.SetResourceReference(Button.BorderBrushProperty, "AccentBrush");
-            else
-                kv.Value.SetResourceReference(Button.BorderBrushProperty, "ControlBorderBrush");
-        }
-    }
-
-    private void HandleShortcutCaptureKeyDown(string actionKey, TextBox box, KeyEventArgs e)
-    {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
-        {
-            _capturingActionKey = null;
-            UpdateCaptureButtonVisuals();
-            e.Handled = true;
-            return;
-        }
-
-        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        var mods = Keyboard.Modifiers;
-        if (mods == ModifierKeys.None)
-            return;
-
-        string shortcut = FormatCapturedShortcut(mods, key);
-        _capturingActionKey = null;
-        UpdateCaptureButtonVisuals();
-        box.Text = shortcut;
-        CommitKeyBinding(actionKey, shortcut);
-        e.Handled = true;
-    }
-
-    private void CommitKeyBinding(string actionKey, string? rawText)
-    {
-        if (_isUpdatingUi) return;
-        var modules = _desk.Modules;
-        if (modules is null) return;
-
-        string next = (rawText ?? string.Empty).Trim();
-        modules.Options.Keys.TryGetValue(actionKey, out var prev);
-        if (string.Equals(prev ?? string.Empty, next, StringComparison.Ordinal))
-            return;
-
-        modules.Options.Keys[actionKey] = next;
-        SaveModulesChanges();
-        UpdateModulesStatusBanner(modules);
-        BuildXMouseInstructions(modules);
-    }
-
-    private void BuildXMouseInstructions(IModules modules)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("1. Open X-Mouse Button Control and select the target mouse button (e.g., Mouse Button 4, Mouse Button 5, or Wheel Tilt).");
-        sb.AppendLine("2. Set the action dropdown to \"Simulated Keys (undefined)\" and choose \"1 As mouse button is pressed\".");
-        sb.AppendLine("3. Enter the X-Mouse simulated key sequence matching your current Workspace Shortcuts:");
-
-        var activeBindings = modules.Options.Keys
-            .Where(k => !string.IsNullOrWhiteSpace(k.Value))
-            .ToList();
-
-        if (activeBindings.Count == 0)
-        {
-            sb.AppendLine("   • No workspace shortcuts are currently assigned above.");
-        }
-        else
-        {
-            foreach (var kv in activeBindings)
-                sb.AppendLine($"   • {kv.Key}: {kv.Value}  →  {ToXMouseSimulatedKeys(kv.Value)}");
-        }
-
-        sb.Append($"4. NativeMouse is {(modules.Options.NativeMouse ? "On" : "Off")} and KeepMouseNavigation is {(modules.Options.KeepMouseNavigation ? "On" : "Off")}. If using X-Mouse simulated keys instead of DeskControl's mouse hook, keep \"Enable native mouse button workspace switching\" off.");
-        XMouseGuideText.Text = sb.ToString();
-    }
-
-    private static string ToXMouseSimulatedKeys(string chord)
-    {
-        if (string.IsNullOrWhiteSpace(chord)) return "";
-        var parts = chord.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) return chord;
-
-        var sb = new StringBuilder();
-        for (int i = 0; i < parts.Length; i++)
-        {
-            string token = parts[i];
-            string lower = token.ToLowerInvariant();
-            if (i < parts.Length - 1)
-            {
-                sb.Append(lower switch
-                {
-                    "ctrl" or "control" => "{CTRL}",
-                    "alt" => "{ALT}",
-                    "shift" => "{SHIFT}",
-                    "win" or "windows" => "{LWIN}",
-                    _ => $"{{{token.ToUpperInvariant()}}}"
-                });
-            }
-            else
-            {
-                sb.Append(lower switch
-                {
-                    "left" => "{LEFT}",
-                    "right" => "{RIGHT}",
-                    "up" => "{UP}",
-                    "down" => "{DOWN}",
-                    "space" => "{SPACE}",
-                    "enter" or "return" => "{RETURN}",
-                    "tab" => "{TAB}",
-                    "escape" or "esc" => "{ESCAPE}",
-                    _ when token.Length == 1 => token.ToLowerInvariant(),
-                    _ => $"{{{token.ToUpperInvariant()}}}"
-                });
-            }
-        }
-        return sb.ToString();
-    }
-
-    #endregion
 
     #region Taskbar Appearance Tab
 
@@ -1462,8 +955,6 @@ internal partial class SettingsWindow : Window
         {
             sb.AppendLine();
             sb.AppendLine($"Core Controls: {(modules.Options.CoreEnabled ? "Enabled" : "Disabled")}");
-            sb.AppendLine($"Workspaces:    {(modules.Options.SpacesEnabled ? "Enabled" : "Disabled")} ({modules.Monitors.Count} monitors, {modules.Monitors.Sum(m => m.Spaces.Count)} spaces, {modules.Options.Rules.Count} rules)");
-            sb.AppendLine($"Keys Status:   {(string.IsNullOrWhiteSpace(modules.Status) ? "OK" : modules.Status)}");
             sb.AppendLine($"Taskbar Bar:   {(modules.Options.Bar.Enabled ? modules.Options.Bar.Effect.ToString() : "Disabled")} ({modules.StyleStatus})");
             sb.AppendLine($"Bar Effects:   {string.Join(", ", modules.SupportedEffects)}");
         }
@@ -1554,9 +1045,6 @@ internal partial class SettingsWindow : Window
 
         if (_desk.Modules is { } modules)
         {
-            if (int.TryParse(OverlayMsBox.Text, out int overlayMs))
-                modules.Options.OverlayMs = Math.Clamp(overlayMs, 200, 10000);
-
             if (TryNormalizeHexTint(BarTintBox.Text, out var validTint))
                 modules.Options.Bar.Tint = validTint;
 
@@ -1565,9 +1053,6 @@ internal partial class SettingsWindow : Window
 
             if (int.TryParse(BarBlurRadiusBox.Text, out int barBlurRadius))
                 modules.Options.Bar.BlurRadius = Math.Clamp(barBlurRadius, 0, 90);
-
-            foreach (var kv in _keyTextBoxes)
-                modules.Options.Keys[kv.Key] = kv.Value.Text.Trim();
         }
     }
 
@@ -1579,8 +1064,6 @@ internal partial class SettingsWindow : Window
         CameraPanel.Visibility = NavCamera.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         DevicesPanel.Visibility = NavDevices.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ProfilesPanel.Visibility = NavProfiles.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        WorkspacesPanel.Visibility = NavWorkspaces.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        MouseKeysPanel.Visibility = NavMouseKeys.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         TaskbarPanel.Visibility = NavTaskbar.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticsPanel.Visibility = NavDiagnostics.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
@@ -1701,12 +1184,6 @@ internal partial class SettingsWindow : Window
             SaveChanges();
     }
 
-    private void ModuleSliderDrag_Commit(object sender, MouseEventArgs e)
-    {
-        if (!_isUpdatingUi)
-            SaveModulesChanges();
-    }
-
     private void RefreshMinutesBox_Commit(object sender, RoutedEventArgs e)
     {
         if (_isUpdatingUi) return;
@@ -1723,160 +1200,7 @@ internal partial class SettingsWindow : Window
         }
     }
 
-    #region Workspaces Event Handlers
-
-    private void SpacesToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
-        modules.Options.SpacesEnabled = SpacesEnabledCheck.IsChecked == true;
-        modules.Options.Cycle = SpacesCycleCheck.IsChecked == true;
-        modules.Options.FollowActivation = SpacesFollowCheck.IsChecked == true;
-        modules.Options.Overlay = SpacesOverlayCheck.IsChecked == true;
-        SaveModulesChanges();
-    }
-
-    private void OverlayMsSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_isUpdatingUi || !IsInitialized || OverlayMsBox is null || _desk.Modules is not { } modules) return;
-        int val = (int)Math.Round(e.NewValue);
-        modules.Options.OverlayMs = val;
-        RunUiUpdate(() => OverlayMsBox.Text = val.ToString());
-        if (Mouse.LeftButton != MouseButtonState.Pressed)
-            SaveModulesChanges();
-    }
-
-    private void OverlayMsBox_Commit(object sender, RoutedEventArgs e)
-    {
-        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
-        if (int.TryParse(OverlayMsBox.Text, out int val))
-        {
-            val = Math.Clamp(val, 200, 10000);
-            modules.Options.OverlayMs = val;
-            RunUiUpdate(() =>
-            {
-                OverlayMsSlider.Value = Math.Clamp(val, 250, 4000);
-                OverlayMsBox.Text = val.ToString();
-            });
-            SaveModulesChanges();
-        }
-    }
-
-    private void OpenOverview_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            _desk.Modules?.Overview();
-        }
-        catch (Exception ex)
-        {
-            _notify($"Unable to open workspace overview: {ex.Message}");
-        }
-    }
-
-    private void RestoreAllWindows_Click(object sender, RoutedEventArgs e)
-    {
-        if (_desk.Modules is not { } modules) return;
-        try
-        {
-            modules.RestoreAll();
-            UpdateModulesStatusBanner(modules);
-        }
-        catch (Exception ex)
-        {
-            _notify($"Unable to restore windows: {ex.Message}");
-        }
-    }
-
-    private void RuleWindowPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isUpdatingUi) return;
-        if (RuleWindowPickerCombo.SelectedItem is WindowPickerChoice { Window: { } w })
-        {
-            RulePathBox.Text = w.Path;
-            RuleIdentityBox.Text = w.Identity;
-            RuleClassBox.Text = w.ClassName;
-            RuleTitleBox.Text = w.Title;
-            RuleValidationText.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private void RuleDisplayCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
-        if (RuleDisplayCombo.SelectedItem is DisplayChoice dc)
-            LoadRuleSpacesForDisplay(modules, dc.Id);
-    }
-
-    private void AddRule_Click(object sender, RoutedEventArgs e)
-    {
-        if (_desk.Modules is not { } modules) return;
-
-        string path = RulePathBox.Text.Trim();
-        string identity = RuleIdentityBox.Text.Trim();
-        string className = RuleClassBox.Text.Trim();
-        string title = RuleTitleBox.Text.Trim();
-
-        string displayId = !string.IsNullOrWhiteSpace(RuleCustomDisplayBox.Text)
-            ? RuleCustomDisplayBox.Text.Trim()
-            : ((RuleDisplayCombo.SelectedItem as DisplayChoice)?.Id ?? string.Empty);
-
-        string spaceId = !string.IsNullOrWhiteSpace(RuleCustomSpaceBox.Text)
-            ? RuleCustomSpaceBox.Text.Trim()
-            : ((RuleSpaceCombo.SelectedItem as SpaceChoice)?.Id ?? string.Empty);
-
-        bool hasMatcher = !string.IsNullOrEmpty(path) || !string.IsNullOrEmpty(identity) || !string.IsNullOrEmpty(className);
-        if (!hasMatcher || string.IsNullOrEmpty(displayId) || string.IsNullOrEmpty(spaceId))
-        {
-            RuleValidationText.Text = "Specify at least one matcher (Path, Identity, or Class Name) and a target Display + Space.";
-            RuleValidationText.Visibility = Visibility.Visible;
-            return;
-        }
-
-        RuleValidationText.Visibility = Visibility.Collapsed;
-        var newRule = new AppRule
-        {
-            Path = path,
-            Identity = identity,
-            ClassName = className,
-            TitleContains = title,
-            DisplayId = displayId,
-            SpaceId = spaceId
-        };
-        modules.Options.Rules.Add(newRule);
-        if (!SaveModulesChanges())
-        {
-            modules.Options.Rules.Remove(newRule);
-            return;
-        }
-
-        RulePathBox.Text = string.Empty;
-        RuleIdentityBox.Text = string.Empty;
-        RuleClassBox.Text = string.Empty;
-        RuleTitleBox.Text = string.Empty;
-        RuleCustomDisplayBox.Text = string.Empty;
-        RuleCustomSpaceBox.Text = string.Empty;
-        RunUiUpdate(() =>
-        {
-            if (RuleWindowPickerCombo.Items.Count > 0)
-                RuleWindowPickerCombo.SelectedIndex = 0;
-        });
-
-        RebuildRulesList(modules);
-    }
-
-    #endregion
-
-    #region Mouse & Taskbar Event Handlers
-
-    private void MouseToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
-        modules.Options.NativeMouse = NativeMouseCheck.IsChecked == true;
-        modules.Options.KeepMouseNavigation = KeepMouseNavCheck.IsChecked == true;
-        SaveModulesChanges();
-        UpdateModulesStatusBanner(modules);
-        BuildXMouseInstructions(modules);
-    }
+    #region Taskbar Event Handlers
 
     private void BarToggle_Changed(object sender, RoutedEventArgs e)
     {
@@ -2285,7 +1609,6 @@ internal partial class SettingsWindow : Window
     private void RefreshDevices_Click(object sender, RoutedEventArgs e)
     {
         _desk.Refresh();
-        _desk.Modules?.Refresh();
         ReloadAll();
         SetSaveStatusInfo("Devices refreshed");
     }
@@ -2336,13 +1659,6 @@ internal partial class SettingsWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (_capturingActionKey is not null)
-            {
-                _capturingActionKey = null;
-                UpdateCaptureButtonVisuals();
-                e.Handled = true;
-                return;
-            }
             e.Handled = true;
             Close();
         }

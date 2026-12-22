@@ -4,6 +4,8 @@ A compact Windows 11 taskbar and tray utility for workstation audio, local video
 
 ## Run
 
+**Upgrading** � Exit the old tray app before replacing its files. Launch the new executable once from its permanent location so Windows updates the sign-in path. Windows handles virtual desktops and mouse mappings. The first launch imports Core and taskbar preferences and attempts to restore any still-minimized windows from an interrupted session.
+
 Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/DeskControl/releases). Extract **all** files to a permanent folder and run **DeskControl.exe**. Windows 11 22H2 or newer on x64 is the target. The runtime is included. The executable is unsigned.
 
 - Open DeskControl from Start. Click the taskbar button to restore the control panel after minimizing it. Closing the panel keeps the app running. For a permanent shortcut, right-click its taskbar button and choose **Pin to taskbar**. Right-click the tray icon for profiles, Settings, refresh or Exit.
@@ -14,27 +16,9 @@ Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/Desk
 - Expand Camera and explicitly start a preview. The larger window has its own stop control. Close the preview when finished. Grant desktop camera access in Windows if needed. No footage is saved or transmitted.
 - Expand a peripheral for details. Settings manages device names, visibility, pins, themes, sign-in launch, shortcuts, profiles, battery thresholds and refresh intervals. A connected USB receiver only confirms receiver presence.
 
-## Independent monitor workspaces
+## Sign-in and desktop controls
 
-Open **Settings → Workspaces** and enable DeskSpaces. It starts off so installing the app leaves your windows in place. The primary display starts with Reference and Communication. The second gets Development, Testing and Utilities. These names follow monitor identity after setup.
-
-Press **Ctrl+Alt+Space** or right-click the tray icon and choose **Workspace Overview**. Drag a window to another workspace or display. Pin it to keep it on that monitor across all its workspaces. Click a workspace to switch and dismiss the overview. Click a window card to restore that specific window and request focus. Escape dismisses the overview. Closing a workspace moves its windows into the remaining active workspace.
-
-DeskSpaces works inside the current Windows desktop. If you have several desktops in Win+Tab, open the overview on the one containing your apps. The same workspace names are shared across native desktops. Empty spaces start blank. For example, drag a browser window from Development to Testing, then click Testing to bring it back. You can also switch to an empty space and open a new window there.
-
-| Action | Default shortcut |
-| --- | --- |
-| Previous or next on the display under the pointer | Ctrl+Alt+Left or Right |
-| Jump on that display | Ctrl+Alt+1 through 9 |
-| Create or close | Ctrl+Alt+D or Ctrl+Alt+F4 |
-| Move the focused window within its own display | Ctrl+Alt+Shift+Left or Right |
-| Restore managed windows and disable DeskSpaces | Ctrl+Alt+Shift+R |
-
-In X-Mouse Button Control, choose **Simulated Keys** for buttons 4 and 5. Enter `{CTRL}{ALT}{LEFT}` and `{CTRL}{ALT}{RIGHT}`, sent once on press. Keep native mouse handling off when using these mappings. For direct side buttons, enable native handling in shortcut settings and choose whether to retain Back and Forward. Resolve any reported key conflicts there. Windows desktop shortcuts remain available.
-
-Rules apply to newly discovered windows. Use a title fragment to distinguish two windows of the same application, or drag individual windows manually. The first matching rule with an available destination wins. Matching ignores case and requires every populated field.
-
-**Recovery** — DeskSpaces minimizes inactive windows. You can still select them on the Windows taskbar. Use **Restore All Windows** from the tray if needed. Normal exit restores managed windows. After a crash, reopen DeskControl to run recovery. Return to the relevant Windows desktop and retry Restore All for any unavailable windows.
+Enable **Settings → General → Launch DeskControl on Windows startup** to start DeskControl in the tray after signing in to Windows. Your saved taskbar appearance is applied when Explorer is ready. DeskControl leaves desktop switching, window placement and mouse buttons to Windows and your existing mouse software.
 
 ## Taskbar appearance
 

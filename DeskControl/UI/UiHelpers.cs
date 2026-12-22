@@ -1,46 +1,10 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.IO;
-using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace DeskControl.UI;
 
 internal static class UiHelpers
 {
-    private static readonly ConcurrentDictionary<string, BitmapSource?> AppIconCache = new(StringComparer.OrdinalIgnoreCase);
-
-    public static BitmapSource? GetAppIcon(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return null;
-
-        return AppIconCache.GetOrAdd(path, static p =>
-        {
-            try
-            {
-                if (!File.Exists(p))
-                    return null;
-
-                using var icon = System.Drawing.Icon.ExtractAssociatedIcon(p);
-                if (icon is null)
-                    return null;
-
-                var bmp = Imaging.CreateBitmapSourceFromHIcon(
-                    icon.Handle,
-                    Int32Rect.Empty,
-                    BitmapSizeOptions.FromWidthAndHeight(20, 20));
-                bmp.Freeze();
-                return bmp;
-            }
-            catch
-            {
-                return null;
-            }
-        });
-    }
     public static Preference GetPreference(Settings config, string id)
     {
         return config.Devices.TryGetValue(id, out var pref) ? pref : new Preference();
@@ -170,14 +134,5 @@ internal static class UiHelpers
         public static readonly Geometry PopOut = ParseGeometry("M 14 4 L 20 4 L 20 10 M 11 13 L 20 4 M 19 13 L 19 19 L 5 19 L 5 5 L 11 5");
         public static readonly Geometry Mirror = ParseGeometry("M 12 3 L 12 21 M 9 7 L 4 12 L 9 17 Z M 15 7 L 20 12 L 15 17 Z");
         public static readonly Geometry Check = ParseGeometry("M 5 12.5 L 9.5 17 L 19 7.5");
-        public static readonly Geometry Workspaces = ParseGeometry("M 3 4.5 A 1.5 1.5 0 0 1 4.5 3 L 10 3 A 1.5 1.5 0 0 1 11.5 4.5 L 11.5 10 A 1.5 1.5 0 0 1 10 11.5 L 4.5 11.5 A 1.5 1.5 0 0 1 3 10 Z M 13.5 4.5 A 1.5 1.5 0 0 1 15 3 L 19.5 3 A 1.5 1.5 0 0 1 21 4.5 L 21 10 A 1.5 1.5 0 0 1 19.5 11.5 L 15 11.5 A 1.5 1.5 0 0 1 13.5 10 Z M 3 15 A 1.5 1.5 0 0 1 4.5 13.5 L 19.5 13.5 A 1.5 1.5 0 0 1 21 15 L 21 19.5 A 1.5 1.5 0 0 1 19.5 21 L 4.5 21 A 1.5 1.5 0 0 1 3 19.5 Z");
-        public static readonly Geometry Monitor = ParseGeometry("M 3 5.5 A 1.5 1.5 0 0 1 4.5 4 L 19.5 4 A 1.5 1.5 0 0 1 21 5.5 L 21 15.5 A 1.5 1.5 0 0 1 19.5 17 L 4.5 17 A 1.5 1.5 0 0 1 3 15.5 Z M 8 20 L 16 20 M 12 17 L 12 20");
-        public static readonly Geometry AppWindow = ParseGeometry("M 4 6 A 1.5 1.5 0 0 1 5.5 4.5 L 18.5 4.5 A 1.5 1.5 0 0 1 20 6 L 20 18 A 1.5 1.5 0 0 1 18.5 19.5 L 5.5 19.5 A 1.5 1.5 0 0 1 4 18 Z M 4 9 L 20 9");
-        public static readonly Geometry Edit = ParseGeometry("M 4 16.5 L 4 20 L 7.5 20 L 18.2 9.3 L 14.7 5.8 Z M 16.2 4.3 L 19.7 7.8");
-        public static readonly Geometry Close = ParseGeometry("M 6 6 L 18 18 M 18 6 L 6 18");
-        public static readonly Geometry ArrowLeft = ParseGeometry("M 15 6 L 9 12 L 15 18");
-        public static readonly Geometry ArrowRight = ParseGeometry("M 9 6 L 15 12 L 9 18");
-        public static readonly Geometry Plus = ParseGeometry("M 12 5 L 12 19 M 5 12 L 19 12");
-        public static readonly Geometry Restore = ParseGeometry("M 7 7 L 7 4.5 A 1.5 1.5 0 0 1 8.5 3 L 19.5 3 A 1.5 1.5 0 0 1 21 4.5 L 21 15.5 A 1.5 1.5 0 0 1 19.5 17 L 17 17 M 3 9.5 A 1.5 1.5 0 0 1 4.5 8 L 15.5 8 A 1.5 1.5 0 0 1 17 9.5 L 17 19.5 A 1.5 1.5 0 0 1 15.5 21 L 4.5 21 A 1.5 1.5 0 0 1 3 19.5 Z");
     }
 }

@@ -7,6 +7,7 @@ internal sealed class BarService : IBarService
     private readonly PortableStyle? helper;
     private string? failure;
     public bool Ready => failure == null && helper?.Ready == true;
+    public bool WaitingForShell { get; private set; }
     public bool Starting => helper?.Running == true && !helper.Ready;
     // Acrylic rendered exactly like clear at multiple tint levels on Windows build 26300.
     private static readonly IReadOnlyList<BarEffect> Custom = Array.AsReadOnly(new[]
@@ -60,10 +61,12 @@ internal sealed class BarService : IBarService
         if (!options.Enabled || options.Effect == BarEffect.Default) { Reset(); return; }
         requested = options.Effect;
         failure = null;
+        WaitingForShell = false;
         if (!Supported.Contains(requested))
         {
             helper?.Dispose();
-            if (helper?.Available == true) failure = $"{requested} unavailable. Using Windows default.";
+            WaitingForShell = helper?.Available == true && Custom.Contains(requested);
+            if (WaitingForShell) failure = $"{requested} unavailable. Using Windows default.";
             return;
         }
         try { helper!.Apply(options); }
@@ -74,6 +77,7 @@ internal sealed class BarService : IBarService
         helper?.Dispose();
         requested = BarEffect.Default;
         failure = null;
+        WaitingForShell = false;
     }
     public void Dispose() => Reset();
 }
