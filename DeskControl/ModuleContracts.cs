@@ -32,6 +32,7 @@ public sealed class BarOptions
 }
 public sealed class ModuleOptions
 {
+    public bool CoreEnabled { get; set; } = true;
     public bool SpacesEnabled { get; set; }
     public bool Cycle { get; set; } = true;
     public bool FollowActivation { get; set; }
@@ -63,8 +64,8 @@ public interface IModules
     void Rename(string display, string space, string name);
     void Reorder(string display, string space, int delta);
     void Close(string display, string space);
-    void Move(long handle, string display, string space);
-    void Pin(long handle, bool pinned);
+    void Move(AppWindow window, string display, string space);
+    void Pin(AppWindow window, bool pinned);
     void RestoreAll();
     void ResetStyle();
 }
@@ -77,6 +78,7 @@ internal interface IWindowPlatform : IDisposable
     IReadOnlyList<AppWindow> Windows();
     string CursorDisplay { get; }
     long Foreground { get; }
+    bool Exists(string key);
     bool Minimize(AppWindow window);
     bool Restore(AppWindow window);
     bool Move(AppWindow window, DisplayInfo target, Rectangle bounds);

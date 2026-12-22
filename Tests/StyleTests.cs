@@ -1,0 +1,78 @@
+using DeskControl;
+using Xunit.Abstractions;
+
+public sealed class StyleTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void UnsupportedRequestsNeverReportSuccessOrMutatePreferences()
+    {
+        using var service = new BarService(() => new(2, 2, true));
+        Assert.Equal(BarEffect.Default, Assert.Single(service.Supported));
+        foreach (var effect in Enum.GetValues<BarEffect>().Where(e => e != BarEffect.Default))
+        {
+            var options = new BarOptions { Enabled = true, Effect = effect };
+            service.Apply(options);
+            Assert.Contains($"{effect} unavailable", service.Status);
+            Assert.True(options.Enabled);
+            Assert.Equal(effect, options.Effect);
+        }
+        service.Apply(new() { Enabled = true, Effect = (BarEffect)999 });
+        Assert.Contains("Custom effects unavailable", service.Status);
+    }
+
+    [Fact]
+    public void RefreshesAfterExplorerRestartDisplayAndTransparencyChanges()
+    {
+        var state = new TaskbarSnapshot(2, 2, true);
+        using var service = new BarService(() => state);
+        Assert.Contains("2 XAML taskbars", service.Status);
+        Assert.Contains("Transparency effects on", service.Status);
+        state = new(null, 0, true);
+        Assert.Contains("Unable to inspect taskbars", service.Status);
+        Assert.Contains("Transparency effects on", service.Status);
+        state = new(0, 0, null);
+        Assert.Contains("0 taskbars detected", service.Status);
+        Assert.Contains("Transparency effects unknown", service.Status);
+        state = new(1, 1, false);
+        Assert.Contains("1 XAML taskbar.", service.Status);
+        Assert.Contains("Transparency effects off", service.Status);
+        state = new(2, 1, true);
+        Assert.Contains("2 taskbars", service.Status);
+        Assert.DoesNotContain("2 XAML", service.Status);
+        Assert.Equal(BarEffect.Default, Assert.Single(service.Supported));
+        state = new(1, 0, true);
+        Assert.Contains("Custom effects unavailable", service.Status);
+    }
+
+    [Fact]
+    public void DisableResetAndDisposeClearRejectedRequests()
+    {
+        using var service = new BarService(() => new(1, 1, true));
+        var initial = service.Status;
+        var request = new BarOptions { Enabled = true, Effect = BarEffect.Blur };
+        service.Apply(request);
+        service.Apply(new() { Enabled = false, Effect = BarEffect.Blur });
+        Assert.Equal(initial, service.Status);
+        service.Apply(request);
+        service.Apply(new() { Enabled = true, Effect = BarEffect.Default });
+        Assert.Equal(initial, service.Status);
+        service.Apply(request);
+        service.Reset();
+        service.Reset();
+        Assert.Equal(initial, service.Status);
+        service.Apply(request);
+        service.Dispose();
+        Assert.Equal(initial, service.Status);
+    }
+
+    [Fact]
+    public void ReadOnlyLiveProbe()
+    {
+        using var service = new BarService();
+        var status = service.Status;
+        output.WriteLine(status);
+        Assert.Contains("taskbar", status);
+        Assert.Contains("Transparency effects", status);
+        Assert.Equal(BarEffect.Default, Assert.Single(service.Supported));
+    }
+}

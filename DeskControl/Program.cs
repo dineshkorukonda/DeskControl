@@ -31,8 +31,12 @@ internal static class Program
             using var exitEvent = new EventWaitHandle(false,EventResetMode.AutoReset,prefix + "Exit");
             using var desk = new Desk(new Store(Path.Combine(folder,"settings.json")), new AudioService(), new Preview(), new Discovery());
             Shell? shell = null;
+            using var modules = new Modules(folder, message => shell?.Notify(message));
+            desk.Modules = modules;
+            modules.CoreChanged += desk.SetCoreEnabled;
             void Quit()
             {
+                modules.Dispose();
                 shell?.Dispose();
                 app.Shutdown();
             }
@@ -45,6 +49,7 @@ internal static class Program
             app.Startup += (_,_) =>
             {
                 shortcuts.Apply();
+                modules.Start();
                 desk.Refresh();
                 if (!args.Contains("--tray")) tray.Open();
             };
@@ -103,6 +108,7 @@ internal sealed class Shortcuts : IDisposable
         catch (Exception e) { alert("Startup setting unavailable. " + e.Message); }
 
         Clear();
+        if (desk.Modules?.Options.CoreEnabled == false) return;
         foreach (var profile in desk.Config.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.Shortcut)))
         {
             try

@@ -90,14 +90,15 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
     {
         var next=platform.Displays();
         if (next.Count==0) return;
-        displays=next.ToDictionary(d=>d.Id);
-        foreach (var display in next) AddDisplay(display);
+        displays=next.OrderByDescending(d=>d.Primary).ToDictionary(d=>d.Id);
+        foreach (var display in displays.Values) AddDisplay(display);
         windows=platform.Windows().ToDictionary(w=>w.Key);
         // Keep unavailable entries until their process ends. A native desktop switch or
         // temporary cloak can remove an otherwise live window from enumeration.
         foreach (var key in Assignments.Keys.Except(windows.Keys).ToArray())
         {
-            if (Parked.Contains(key) || Assignments[key].Away) continue;
+            if (platform.Exists(key)) continue;
+            Parked.Remove(key);
             Assignments.Remove(key);
         }
         foreach (var w in windows.Values.ToList())
@@ -111,6 +112,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
                 if (rule!=null) Assign(w,rule.DisplayId,rule.SpaceId);
                 continue;
             }
+            if (!w.Minimized) Parked.Remove(w.Key);
             if (!displays.TryGetValue(a.Display,out var screen))
             {
                 a.Away=true;
@@ -134,6 +136,8 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
             }
             else if (!w.Minimized && !Parked.Contains(w.Key)) a.Bounds=w.Bounds;
             if (!Valid(a.Display,a.Space)) a.Space=Group(a.Display).Active;
+            if (Parked.Contains(w.Key) && (a.Pinned || a.Space==Group(a.Display).Active))
+                Release(windows[w.Key]);
         }
         foreach (var display in next) Group(display.Id).Area=display.WorkArea;
         persist();
@@ -184,9 +188,19 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
     public void RestoreAll()
     {
         var current=platform.Windows();
+        var visible=current.Select(w=>w.Key).ToHashSet();
+        Parked.RemoveWhere(key=>!visible.Contains(key) && !platform.Exists(key));
         foreach (var w in current)
             if (Parked.Contains(w.Key)) Release(w);
         persist();
+    }
+
+    public void RememberFocus(long handle)
+    {
+        var w=Find(handle);
+        if (w==null || w.Minimized || !Assignments.TryGetValue(w.Key,out var a) || a.Away) return;
+        var group=Group(a.Display);
+        if (a.Pinned || group.Active==a.Space) group.LastFocus[group.Active]=w.Key;
     }
 
     public void Foreground(long handle)
@@ -196,8 +210,9 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
         var group=Group(a.Display);
         if (!a.Pinned && group.Active!=a.Space)
         {
-            if (!Options.FollowActivation) return;
-            Switch(a.Display,a.Space,false);
+            if (w.Minimized) return;
+            if (Options.FollowActivation) Switch(a.Display,a.Space,false);
+            else { a.Space=group.Active; persist(); }
         }
         group.LastFocus[group.Active]=w.Key;
     }
@@ -206,6 +221,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
     {
         if (!Valid(display,space)) return;
         var group=Group(display);
+        RememberFocus(platform.Foreground);
         group.Active=space;
         var local=windows.Values.Where(w=>Assignments.TryGetValue(w.Key,out var a) && a.Display==display && !a.Away).ToArray();
         foreach (var w in local.OrderBy(w=>Assignments[w.Key].Space==space)) Reconcile(w);
@@ -275,6 +291,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
         Switch(display,group.Active);
     }
 
+    public bool Current(AppWindow w) => windows.ContainsKey(w.Key);
     private AppWindow? Find(long handle)=>windows.Values.FirstOrDefault(w=>w.Handle==handle);
     public void Move(long handle,string display,string space)
     {

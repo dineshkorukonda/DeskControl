@@ -106,7 +106,84 @@ public sealed class SpacesTests
         Assert.DoesNotContain(2L,native.Operations);
     }
 
-    private sealed class FakeDesktop : IWindowPlatform
+    [Fact]
+    public void TaskbarRestoreDoesNotLeaveAWindowStuckInTheJournal()
+    {
+        var engine=Start();
+        engine.Step("a",1);
+        native.Items[1]=native.Items[1] with {Minimized=false};
+        engine.Scan();
+        engine.Foreground(1);
+        Assert.Empty(state.Parked);
+        Assert.Equal(engine.Views.First().ActiveId,engine.Views.First().Windows.Single(w=>w.Window.Handle==1).SpaceId);
+        engine.Step("a",-1);
+        Assert.True(native.Items[1].Minimized);
+    }
+
+    [Fact]
+    public void ExplicitActivationCanFollowAParkedWindow()
+    {
+        var engine=Start();
+        state.Options.FollowActivation=true;
+        var first=engine.Views.First().ActiveId;
+        engine.Step("a",1);
+        native.Items[1]=native.Items[1] with {Minimized=false};
+        engine.Scan();
+        engine.Foreground(1);
+        Assert.Equal(first,engine.Views.First().ActiveId);
+        Assert.False(native.Items[1].Minimized);
+    }
+
+    [Fact]
+    public void SettingsRoundTripWithoutSavingWindowTitles()
+    {
+        var path=System.IO.Path.GetTempFileName();
+        try
+        {
+            var store=new SpaceStore(path);
+            var engine=Start();
+            engine.Step("b",1);
+            store.Write(state);
+            var recovered=store.Read();
+            Assert.Equal(state.Parked,recovered.Parked);
+            Assert.Equal(state.Assignments.Values.First().Bounds,recovered.Assignments.Values.First().Bounds);
+            Assert.DoesNotContain("Docs",System.IO.File.ReadAllText(path));
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
+    [Fact]
+    public void DefaultShortcutsHaveNoDuplicatesOrWindowsBindings()
+    {
+        var keys=SpaceInputs.Defaults().Values.Select(SpaceInputs.Parse).ToArray();
+        Assert.Distinct(keys);
+        Assert.Contains((3u,49u),keys);
+        Assert.Throws<FormatException>(()=>SpaceInputs.Parse("Win+Ctrl+Left"));
+    }
+
+    [Fact]
+    public void TemporaryCloakPreservesPinAndDefersRestore()
+    {
+        var engine=Start();
+        engine.Pin(1,true);
+        native.Cloaked=1;
+        engine.Scan();
+        native.Cloaked=0;
+        engine.Scan();
+        Assert.True(engine.Views[0].Windows.Single(w=>w.Window.Handle==1).Pinned);
+        engine.Pin(1,false);
+        engine.Step("a",1);
+        native.Cloaked=1;
+        engine.Scan();
+        engine.Step("a",-1);
+        Assert.True(native.Items[1].Minimized);
+        native.Cloaked=0;
+        engine.Scan();
+        Assert.False(native.Items[1].Minimized);
+        Assert.Empty(state.Parked);
+    }
+
+    internal sealed class FakeDesktop : IWindowPlatform
     {
         public bool Connected=true;
         public List<long> Operations=[];
@@ -127,8 +204,10 @@ public sealed class SpacesTests
         public event Action? WindowsChanged {add{} remove{}}
         public event Action<long>? ForegroundChanged {add{} remove{}}
         public event Action? DisplaysChanged {add{} remove{}}
-        public IReadOnlyList<AppWindow> Windows()=>Items.Values.ToList();
+        public long Cloaked;
+        public IReadOnlyList<AppWindow> Windows()=>Items.Values.Where(w=>w.Handle!=Cloaked).ToList();
         public bool Minimize(AppWindow w) {Operations.Add(w.Handle); Items[w.Handle]=w with{Minimized=true};return true;}
+        public bool Exists(string key)=>Items.Values.Any(w=>w.Key==key);
         public bool Restore(AppWindow w) {Operations.Add(w.Handle); Items[w.Handle]=w with{Minimized=false};return true;}
         public bool Move(AppWindow w, DisplayInfo d,Rectangle bounds){Items[w.Handle]=w with{DisplayId=d.Id,Bounds=bounds};return true;}
         public void Focus(AppWindow w)=>Foreground=w.Handle;

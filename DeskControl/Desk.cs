@@ -26,10 +26,45 @@ internal sealed class Desk : IDesk, IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly BatteryAlerts alerts = new();
     private readonly Store store;
-    private readonly IAudio audio;
-    private readonly IPreview preview;
-    private readonly IDiscovery discovery;
+    private IAudio audio;
+    private IPreview preview;
+    private IDiscovery discovery;
+    private bool enabled = true;
+    private int generation;
+    public void SetCoreEnabled(bool value)
+    {
+        if (value == enabled) return;
+        ++generation;
+        if (!value)
+        {
+            enabled = false;
+            audioDelay.Stop();
+            scanDelay.Stop();
+            periodic.Stop();
+            MediaStopped?.Invoke();
+            ReleaseServices();
+            Audio = [];
+            Cameras = [];
+            Devices = [];
+            route = null;
+            ActiveProfile = null;
+        }
+        else
+        {
+            audio = new AudioService();
+            preview = new Preview();
+            discovery = new Discovery();
+            preview.Failed += CameraFailed;
+            audio.Changed += AudioChanged;
+            discovery.Changed += DevicesChanged;
+            enabled = true;
+            Refresh();
+        }
+        Changed?.Invoke();
+        Saved?.Invoke();
+    }
     private bool scanning, pending;
+    public IModules? Modules { get; internal set; }
     public Settings Config { get; }
     public Profile? ActiveProfile { get; private set; }
     private ProfileResult? route;
@@ -73,12 +108,12 @@ internal sealed class Desk : IDesk, IDisposable
     private void Power(object sender, PowerModeChangedEventArgs args)
     {
         if (args.Mode == PowerModes.Resume) DevicesChanged();
-        if (args.Mode == PowerModes.Suspend) dispatcher.InvokeAsync(() => { Stop(); StopMeter(); MediaStopped?.Invoke(); });
+        if (args.Mode == PowerModes.Suspend) dispatcher.InvokeAsync(() => { if(enabled) { Stop(); StopMeter(); MediaStopped?.Invoke(); } });
     }
 
     private void Schedule(DispatcherTimer timer) => dispatcher.InvokeAsync(() =>
     {
-        if (!lifetime.IsCancellationRequested && !timer.IsEnabled) timer.Start();
+        if (enabled && !lifetime.IsCancellationRequested && !timer.IsEnabled) timer.Start();
     });
 
     private void AudioChanged() => Schedule(audioDelay);
@@ -114,6 +149,7 @@ internal sealed class Desk : IDesk, IDisposable
     internal void ReadAudio()
     {
         audioDelay.Stop();
+        if (!enabled) return;
         var before = Audio;
         try { Audio = audio.List(); }
         catch (Exception ex) { Message?.Invoke(ex.Message); return; }
@@ -151,17 +187,21 @@ internal sealed class Desk : IDesk, IDisposable
     public async void Refresh()
     {
         scanDelay.Stop();
-        if (lifetime.IsCancellationRequested) return;
+        if (!enabled || lifetime.IsCancellationRequested) return;
         if (scanning) { pending = true; return; }
         scanning = true;
         periodic.Interval = TimeSpan.FromMinutes(Math.Clamp(Config.RefreshMinutes, 1, 1440));
         periodic.Start();
         ReadAudio();
         var token = lifetime.Token;
+        int session = generation;
+        var reader = discovery;
+        try
+        {
         try
         {
             var cameras = await preview.ListAsync();
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested || session != generation) return;
             var webcam = Profiles.Webcam(cameras);
             bool webcamArrived = Profiles.Webcam(Cameras) == null;
             Cameras = cameras;
@@ -172,18 +212,20 @@ internal sealed class Desk : IDesk, IDisposable
             }
             Changed?.Invoke();
         }
-        catch (Exception ex) { if (!token.IsCancellationRequested) Message?.Invoke(ex.Message); }
+        catch (Exception ex) { if (session == generation && !token.IsCancellationRequested) Message?.Invoke(ex.Message); }
         try
         {
-            var result = await Task.Run(() => discovery.ScanAsync(token), token);
-            if (token.IsCancellationRequested) return;
+            if (session != generation) return;
+            var result = await Task.Run(() => reader.ScanAsync(token), token);
+            if (token.IsCancellationRequested || session != generation) return;
             Devices = result;
             foreach (var device in result)
                 if (alerts.Check(device, Config.LowBattery) && Config.Devices.GetValueOrDefault(device.Id)?.Hidden != true)
                     Alert?.Invoke($"{Name(device.Id,device.Name)} · {device.Battery}% battery remaining");
             Changed?.Invoke();
         }
-        catch (Exception ex) { if (!token.IsCancellationRequested) Message?.Invoke(ex.Message); }
+        catch (Exception ex) { if (session == generation && !token.IsCancellationRequested) Message?.Invoke(ex.Message); }
+        }
         finally
         {
             scanning = false;
@@ -193,6 +235,7 @@ internal sealed class Desk : IDesk, IDisposable
 
     public void Apply(Profile profile)
     {
+        if (!enabled) return;
         try { Audio = audio.List(); }
         catch (Exception ex) { Message?.Invoke("Cannot verify audio devices. " + ex.Message); return; }
         var result = Profiles.Run(profile, profile.Preset, Audio, Cameras,
@@ -217,16 +260,17 @@ internal sealed class Desk : IDesk, IDisposable
     public void Volume(string id,int value) => Attempt(() => audio.Volume(id,value));
     public void Mute(string id,bool muted) { Attempt(() => audio.Mute(id,muted)); AudioChanged(); }
     public float Peak(string id) => audio.Peak(id);
-    public void StopMeter() => audio.StopMeter();
+    public void StopMeter() { if (enabled) audio.StopMeter(); }
     public Task StartAsync(string cameraId, Action<BitmapSource> frame)
     {
+        if (!enabled) throw new InvalidOperationException("Enable DeskControl Core first.");
         Interlocked.Increment(ref mediaVersion);
         return preview.StartAsync(cameraId,frame);
     }
     public void Stop()
     {
         Interlocked.Increment(ref mediaVersion);
-        preview.Stop();
+        if (enabled) preview.Stop();
     }
 
     public void Dispose()
@@ -236,12 +280,17 @@ internal sealed class Desk : IDesk, IDisposable
         audioDelay.Stop();
         scanDelay.Stop();
         periodic.Stop();
+        if (enabled) ReleaseServices();
+        lifetime.Dispose();
+    }
+
+    private void ReleaseServices()
+    {
         audio.Changed -= AudioChanged;
         discovery.Changed -= DevicesChanged;
         preview.Failed -= CameraFailed;
         preview.Dispose();
         audio.Dispose();
         discovery.Dispose();
-        lifetime.Dispose();
     }
 }
