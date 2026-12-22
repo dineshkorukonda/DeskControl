@@ -105,7 +105,7 @@ public sealed class Shell : IDisposable
         _lastNotificationUtc = now;
 
         _tray?.ShowNotification(message);
-        if (_flyout is { IsVisible: true })
+        if (_flyout is { IsVisible: true, WindowState: not WindowState.Minimized })
             _flyout.ShowToast(message);
     }
 
@@ -126,7 +126,7 @@ public sealed class Shell : IDisposable
             _desk,
             onConfigSaved: () =>
             {
-                if (_flyout is { IsVisible: true })
+                if (_flyout is { IsVisible: true, WindowState: not WindowState.Minimized })
                     _flyout.RefreshAll();
                 if (_cameraWindow is { IsLoaded: true })
                     _cameraWindow.RefreshCameras();
@@ -191,9 +191,9 @@ public sealed class Shell : IDisposable
     private void RefreshAllWindows()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        if (_flyout is { IsVisible: true })
+        if (_flyout is { IsVisible: true, WindowState: not WindowState.Minimized })
             _flyout.RefreshAll();
-        if (_cameraWindow is { IsLoaded: true, IsVisible: true })
+        if (_cameraWindow is { IsLoaded: true, IsVisible: true, WindowState: not WindowState.Minimized })
             _cameraWindow.RefreshCameras();
         if (_settingsWindow is { IsLoaded: true })
             _settingsWindow.RefreshLiveHardwareLists();

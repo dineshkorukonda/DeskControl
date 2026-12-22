@@ -26,19 +26,42 @@ public class PanelTests
                     window.Arrange(new Rect(window.DesiredSize));
                     window.UpdateLayout();
                 }
+                panel.ShowActivated = false;
+                panel.Left = -10000;
+                panel.MaxHeight = 880;
+                panel.Show();
+                panel.UpdateLayout();
+                Assert.True(panel.ShowInTaskbar);
+                Assert.NotNull(panel.Icon);
+                foreach (var window in new Window[] { panel, settings, larger })
+                {
+                    var color = Assert.IsType<System.Windows.Media.SolidColorBrush>(
+                        window.FindResource(window == panel ? "ShellBackgroundBrush" : "WindowBackgroundBrush"));
+                    Assert.Equal(System.Windows.Media.Colors.Black, color.Color);
+                }
                 if (Environment.GetEnvironmentVariable("DESKCONTROL_RENDER") is string file)
                 {
-                    panel.ShowActivated = false;
-                    panel.Left = -10000;
-                    panel.MaxHeight = 880;
-                    panel.Show();
-                    panel.UpdateLayout();
                     var bitmap = new RenderTargetBitmap(420,900,96,96,System.Windows.Media.PixelFormats.Pbgra32);
                     bitmap.Render(panel.RootShell);
                     var png = new PngBitmapEncoder();
                     png.Frames.Add(BitmapFrame.Create(bitmap));
                     using var output = System.IO.File.Create(file);
                     png.Save(output);
+                }
+                Assert.InRange(panel.ActualHeight, 350, 600);
+                foreach (var (button, section) in new[]
+                {
+                    (panel.OutputChooserButton, panel.OutputEndpointsStack),
+                    (panel.InputChooserButton, panel.InputEndpointsStack),
+                    (panel.PeripheralsExpandButton, panel.PeripheralsBodyPanel)
+                })
+                {
+                    Assert.Equal(Visibility.Collapsed, section.Visibility);
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(Visibility.Visible, section.Visibility);
+                    Assert.True(section.Children.Count > 0);
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(Visibility.Collapsed, section.Visibility);
                 }
                 Assert.False(desk.Previewing);
                 Assert.False(desk.MeterStopped);
@@ -50,7 +73,35 @@ public class PanelTests
                 panel.Dismiss();
                 Assert.False(desk.Previewing);
                 Assert.True(desk.MeterStopped);
+                Assert.True(panel.IsVisible);
+                Assert.Equal(WindowState.Minimized, panel.WindowState);
+                panel.WindowState = WindowState.Normal;
+                Assert.False(desk.Previewing);
+                Assert.True(panel.ShowInTaskbar);
+                panel.CameraStartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(desk.Previewing);
+                panel.WindowState = WindowState.Minimized;
+                Assert.False(desk.Previewing);
+                panel.WindowState = WindowState.Normal;
+                panel.Close();
+                Assert.True(panel.IsVisible);
+                Assert.Equal(WindowState.Minimized, panel.WindowState);
+                desk.Config.Devices["speaker"] = new Preference { Hidden = true };
+                panel.RefreshAll();
+                panel.OutputChooserButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("Speakers (Realtek Audio)", panel.ActiveOutputStatusText.Text);
+                Assert.Equal(65, panel.OutputVolumeSlider.Value);
                 panel.ForceClose();
+                larger.WindowStartupLocation = WindowStartupLocation.Manual;
+                larger.Left = -10000;
+                larger.ShowActivated = false;
+                larger.Show();
+                larger.SelectCamera("test", true);
+                Assert.True(desk.Previewing);
+                larger.WindowState = WindowState.Minimized;
+                Assert.False(desk.Previewing);
+                larger.WindowState = WindowState.Normal;
+                Assert.False(desk.Previewing);
                 larger.Close();
                 settings.Close();
                 result.SetResult();
@@ -66,7 +117,7 @@ public class PanelTests
     private sealed class FakeDesk : IDesk
     {
         public Settings Config { get; } = new();
-        public IReadOnlyList<Endpoint> Audio => [new("speaker","Speakers (Realtek Audio)",false,"Active",true,65,false),new("mic","Mic",true,"Active",true,30,false)];
+        public IReadOnlyList<Endpoint> Audio => [new("speaker","Speakers (Realtek Audio)",false,"Active",true,65,false),new("extra","HDMI",false,"Active",false,90,false),new("mic","Mic",true,"Active",true,30,false)];
         public IReadOnlyList<Camera> Cameras => [new("test","Webcam",true)];
         public IReadOnlyList<Peripheral> Devices => [new("usb","Mouse","Mouse","USB",true)];
         public event Action? MediaStopped { add {} remove {} }
@@ -90,7 +141,3 @@ public class PanelTests
         public void Stop() => Previewing = false;
     }
 }
-
-
-
-

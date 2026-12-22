@@ -78,9 +78,11 @@ internal sealed class TrayController : IDisposable
         if (e.Button == WinForms.MouseButtons.Left)
         {
             var flyout = _getFlyout();
-            if (flyout is not null && (flyout.IsVisible || (DateTime.UtcNow - flyout.LastDeactivatedUtc).TotalMilliseconds < 250))
+            bool isOpenOnScreen = flyout is { IsVisible: true, WindowState: not WindowState.Minimized };
+            bool recentlyDeactivated = flyout is not null && (DateTime.UtcNow - flyout.LastDeactivatedUtc).TotalMilliseconds < 250;
+            if (isOpenOnScreen || recentlyDeactivated)
             {
-                flyout.Dismiss();
+                flyout!.Dismiss();
             }
             else
             {

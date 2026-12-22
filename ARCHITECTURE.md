@@ -5,7 +5,7 @@ The executable runs one STA dispatcher per Windows session. A named mutex preven
 ## Ownership
 
 - Program creates the dispatcher, Desk, Shell and shortcut registration. Exit disposes the tray before shutting down the dispatcher. Shortcuts owns a message-only HWND, uses RegisterHotKey with no repeat, and updates the current user Run entry.
-- Shell owns the native notification icon, right-click menu and WPF windows. The flyout is allocated on first use. Windows bind to the IDesk state and actions. Closed or hidden panels stop media and avoid hidden UI rebuilds.
+- Shell owns the native notification icon, right-click menu and WPF windows. A normal launch opens the taskbar window. The optional sign-in launch defers window creation until first use. Windows bind to the IDesk state and actions. Minimized or closed panels stop media and avoid hidden UI rebuilds.
 - Desk is the presentation model. Audio notifications are coalesced on the UI dispatcher. Device watchers, network changes, resume and periodic fallback schedule a serialized scan. One pending refresh is retained if a scan is already running. Battery warnings are suppressed until charge recovers or charging starts.
 - Store writes JSON to a sibling temporary file and moves it over the previous settings. Explicit profile selections use Windows IDs. Preset numbers keep auto-selection independent of profile name and order. The profile runner attempts each route separately and reports partial results.
 

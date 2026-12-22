@@ -1,17 +1,17 @@
 # DeskControl
 
-A compact Windows 11 tray utility for workstation audio, local video checks and peripherals. Runs as the current user. No account, server or administrator access is required.
+A compact Windows 11 taskbar and tray utility for workstation audio, local video checks and peripherals. Runs as the current user. No account, server or administrator access is required.
 
 ## Run
 
 Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/DeskControl/releases). Extract **all** files to a permanent folder and run **DeskControl.exe**. Windows 11 22H2 or newer on x64 is the target. The runtime is included. The executable is unsigned.
 
-- Left-click the tray icon. Look in the hidden icons menu if needed. Click outside or press Esc to dismiss. Right-click for profiles, Settings, refresh or Exit.
-- Running the executable again opens the existing panel. Use `DeskControl.exe --open` to show the panel on first launch or `DeskControl.exe --exit` to stop it.
-- Select an active output or microphone to change the Windows console, multimedia and communications defaults. Applications can keep their own routes. Use the speaker or mic button to mute and the slider to adjust level.
+- Open DeskControl from Start. Click the taskbar button to restore the control panel after minimizing it. Closing the panel keeps the app running. For a permanent shortcut, right-click its taskbar button and choose **Pin to taskbar**. Right-click the tray icon for profiles, Settings, refresh or Exit.
+- Running the executable again opens the existing panel. Use `DeskControl.exe --tray` for a quiet launch or `DeskControl.exe --exit` to stop it. Optional sign-in launch uses tray mode.
+- Expand the current output or microphone and select an active device to change the Windows console, multimedia and communications defaults. Applications can keep their own routes. Use the speaker or mic button to mute and the slider to adjust level.
 - For Echo Dot, open Bluetooth settings from the panel, connect the speaker in Windows, then choose its active endpoint or apply Work. If the device has a custom name, assign its endpoint in Settings once.
 - **Test Mic** opens a temporary shared input stream and reads the peak meter. No audio is saved. Stop Test or dismiss the panel to release it.
-- Expand Camera Preview and explicitly start a preview. The larger window has its own stop control. Close the preview when finished. Grant desktop camera access in Windows if needed. No footage is saved or transmitted.
+- Expand Camera and explicitly start a preview. The larger window has its own stop control. Close the preview when finished. Grant desktop camera access in Windows if needed. No footage is saved or transmitted.
 - Expand a peripheral for details. Settings manages device names, visibility, pins, themes, sign-in launch, shortcuts, profiles, battery thresholds and refresh intervals. A connected USB receiver only confirms receiver presence.
 
 ## Profiles

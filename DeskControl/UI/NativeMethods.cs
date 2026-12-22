@@ -45,6 +45,9 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(PointNative pt, uint dwFlags);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfoNative lpmi);
@@ -97,7 +100,21 @@ internal static class NativeMethods
             return new MonitorPlacement(fallback, fallback, new Point(fallback.Right - 24, fallback.Bottom - 24), 1.0, 1.0);
         }
 
-        var hMon = MonitorFromPoint(pt, MonitorDefaultToNearest);
+        return BuildMonitorPlacement(MonitorFromPoint(pt, MonitorDefaultToNearest), pt);
+    }
+
+    public static MonitorPlacement GetMonitorForWindow(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+            return GetMonitorAtCursor();
+
+        GetCursorPos(out var pt);
+        return BuildMonitorPlacement(MonitorFromWindow(hwnd, MonitorDefaultToNearest), pt);
+    }
+
+    private static MonitorPlacement BuildMonitorPlacement(IntPtr hMon, PointNative pt)
+    {
         var info = new MonitorInfoNative { Size = Marshal.SizeOf<MonitorInfoNative>() };
         if (hMon == IntPtr.Zero || !GetMonitorInfo(hMon, ref info))
         {

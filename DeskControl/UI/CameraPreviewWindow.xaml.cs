@@ -35,6 +35,7 @@ internal partial class CameraPreviewWindow : Window
         _isUpdatingUi = false;
 
         PreviewKeyDown += OnPreviewKeyDown;
+        StateChanged += OnWindowStateChanged;
         Closing += OnWindowClosing;
         SourceInitialized += (_, _) => ApplyChrome();
 
@@ -214,7 +215,7 @@ internal partial class CameraPreviewWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             {
                 Interlocked.Exchange(ref _frameDispatchQueued, 0);
-                if (token != _sessionToken || !_isStreaming || !IsVisible)
+                if (token != _sessionToken || !_isStreaming || !IsVisible || WindowState == WindowState.Minimized)
                 {
                     Interlocked.Exchange(ref _pendingFrame, null);
                     return;
@@ -294,6 +295,15 @@ internal partial class CameraPreviewWindow : Window
         {
             e.Handled = true;
             Close();
+        }
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized && (_isStreaming || _isStarting))
+        {
+            StopPreviewImmediate();
+            StatusText.Text = "Camera stopped";
         }
     }
 

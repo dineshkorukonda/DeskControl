@@ -99,7 +99,7 @@
 
                                     <CheckBox x:Name="TopmostCheck"
                                               Style="{StaticResource FluentToggleSwitchStyle}"
-                                              Content="Keep tray flyout always on top"
+                                              Content="Keep DeskControl window always on top"
                                               Margin="0,0,0,10"
                                               Checked="GeneralToggle_Changed"
                                               Unchecked="GeneralToggle_Changed"/>

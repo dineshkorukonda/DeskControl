@@ -3,8 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -27,6 +27,8 @@ internal partial class FlyoutWindow : Window
     private bool _isUpdatingUi;
     private bool _isDraggingOutput;
     private bool _isDraggingInput;
+    private bool _isOutputChooserExpanded;
+    private bool _isInputChooserExpanded;
     private bool _showUnavailableOutputs;
     private bool _showUnavailableInputs;
     private bool _isMicTesting;
@@ -34,11 +36,17 @@ internal partial class FlyoutWindow : Window
     private bool _isCameraExpanded;
     private bool _isCameraStarting;
     private bool _isCameraStreaming;
+    private bool _isPeripheralsExpanded;
     private string? _activeCameraId;
     private int _cameraSessionToken;
     private BitmapSource? _pendingFrame;
     private int _frameDispatchQueued;
     private bool _allowRealClose;
+    private bool _hasPositionedOnce;
+    private bool _userMovedWindow;
+    private bool _anchoredBottom;
+    private bool _wasMinimized;
+    private bool _isAdjustingBounds;
     private DateTime _toastExpiresUtc = DateTime.MinValue;
 
     private sealed record CameraChoice(string Id, string Label);
@@ -79,6 +87,9 @@ internal partial class FlyoutWindow : Window
                 ToastBanner.Visibility = Visibility.Collapsed;
         };
 
+        SourceInitialized += (_, _) => ApplyChrome();
+        StateChanged += OnWindowStateChanged;
+        SizeChanged += OnWindowSizeChanged;
         Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Closing += OnWindowClosing;
@@ -90,6 +101,13 @@ internal partial class FlyoutWindow : Window
     public void ApplyTheme(bool isDark)
     {
         ThemeManager.ApplyPalette(Resources, isDark);
+        Icon = IconFactory.CreateWindowIcon(isDark);
+        ApplyChrome();
+    }
+
+    private void ApplyChrome()
+    {
+        NativeMethods.ApplyWindowChromeAttributes(this, ThemeManager.ResolveIsDark(_desk.Config.Theme));
     }
 
     public void OpenFlyout()
@@ -100,24 +118,35 @@ internal partial class FlyoutWindow : Window
         var placement = NativeMethods.GetMonitorAtCursor();
         MaxHeight = Math.Max(320, placement.WorkAreaDip.Height - 24);
 
-        // Pre-show at opacity 0 so WPF measures ActualHeight cleanly across monitors before animating.
-        RootShell.Opacity = 0;
-        ShellTranslate.Y = 10;
-
-        PositionOnMonitor(placement);
-
         if (!IsVisible)
+        {
+            PositionOnMonitor(placement);
+            _hasPositionedOnce = true;
             Show();
+        }
+        else if (!_hasPositionedOnce || !_userMovedWindow)
+        {
+            PositionOnMonitor(placement);
+            _hasPositionedOnce = true;
+        }
+
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
         Activate();
+        if (PresentationSource.FromVisual(this) is HwndSource src)
+            NativeMethods.SetForegroundWindow(src.Handle);
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            if (!IsVisible) return;
-            var actualPlacement = NativeMethods.GetMonitorAtCursor();
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            var actualPlacement = NativeMethods.GetMonitorForWindow(this);
             MaxHeight = Math.Max(320, actualPlacement.WorkAreaDip.Height - 24);
             UpdateLayout();
-            PositionOnMonitor(actualPlacement);
-            AnimateOpen();
+            if (!_userMovedWindow)
+                PositionOnMonitor(actualPlacement);
+            else
+                ClampToWorkArea(actualPlacement);
         });
     }
 
@@ -126,8 +155,8 @@ internal partial class FlyoutWindow : Window
         StopMicMeterImmediate();
         StopCameraImmediate();
 
-        if (IsVisible)
-            Hide();
+        if (IsVisible && WindowState != WindowState.Minimized)
+            WindowState = WindowState.Minimized;
     }
 
     public void ForceClose()
@@ -212,9 +241,6 @@ internal partial class FlyoutWindow : Window
             Topmost = _desk.Config.Topmost;
             TopmostButton.IsChecked = _desk.Config.Topmost;
 
-            int connectedCount = _desk.Devices.Count(d => d.Connected && !UiHelpers.IsHidden(_desk.Config, d.Id));
-            HeaderSummaryText.Text = connectedCount == 1 ? "1 device" : $"{connectedCount} devices";
-
             BuildProfiles();
             BuildAudio();
             RefreshCameraControls();
@@ -232,7 +258,7 @@ internal partial class FlyoutWindow : Window
         var mon = p.MonitorAreaDip;
 
         double w = Width;
-        double h = ActualHeight > 10 ? ActualHeight : Math.Min(640, MaxHeight);
+        double h = ActualHeight > 10 ? ActualHeight : Math.Min(540, MaxHeight);
         h = Math.Min(h, Math.Max(200, work.Height - 24));
 
         const double margin = 12.0;
@@ -247,16 +273,19 @@ internal partial class FlyoutWindow : Window
 
         if (taskbarLeft)
         {
+            _anchoredBottom = false;
             left = work.Left + margin;
             top = Math.Clamp(p.CursorDip.Y - h / 2.0, work.Top + margin, Math.Max(work.Top + margin, work.Bottom - h - margin));
         }
         else if (taskbarRight)
         {
+            _anchoredBottom = false;
             left = work.Right - w - margin;
             top = Math.Clamp(p.CursorDip.Y - h / 2.0, work.Top + margin, Math.Max(work.Top + margin, work.Bottom - h - margin));
         }
         else if (taskbarTop)
         {
+            _anchoredBottom = false;
             top = work.Top + margin;
             bool cursorNearTop = p.CursorDip.X >= work.Left && p.CursorDip.X <= work.Right && Math.Abs(p.CursorDip.Y - work.Top) < 120;
             double desiredLeft = cursorNearTop ? p.CursorDip.X - w / 2.0 : work.Right - w - margin;
@@ -264,14 +293,103 @@ internal partial class FlyoutWindow : Window
         }
         else
         {
-            // Default bottom taskbar (or auto-hide taskbar): anchor near tray on bottom-right or cursor if near taskbar
+            _anchoredBottom = true;
             top = Math.Max(work.Top + margin, work.Bottom - h - margin);
             bool cursorNearBottom = p.CursorDip.X >= work.Left && p.CursorDip.X <= work.Right && p.CursorDip.Y >= work.Bottom - 100;
             double desiredLeft = cursorNearBottom ? p.CursorDip.X - w / 2.0 : work.Right - w - margin;
             left = Math.Clamp(desiredLeft, work.Left + margin, Math.Max(work.Left + margin, work.Right - w - margin));
         }
 
-        // Convert logical DIP to WPF window coordinates respecting current window DPI if already shown
+        if (!taskbarBottom && !taskbarTop && !taskbarLeft && !taskbarRight)
+        {
+            _anchoredBottom = true;
+            top = Math.Max(work.Top + margin, work.Bottom - h - margin);
+        }
+
+        ApplyDipPosition(left, top, p);
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_isAdjustingBounds || !_hasPositionedOnce || !IsVisible || WindowState == WindowState.Minimized || !e.HeightChanged)
+            return;
+
+        _isAdjustingBounds = true;
+        try
+        {
+            var p = NativeMethods.GetMonitorForWindow(this);
+            var work = p.WorkAreaDip;
+            const double margin = 12.0;
+
+            double maxH = Math.Max(320, work.Height - margin * 2);
+            if (Math.Abs(MaxHeight - maxH) > 0.5)
+                MaxHeight = maxH;
+
+            double h = Math.Min(e.NewSize.Height, maxH);
+            double bottomLimit = work.Bottom - margin;
+
+            if (_anchoredBottom && !_userMovedWindow)
+            {
+                double desiredTop = Math.Max(work.Top + margin, bottomLimit - h);
+                ApplyDipTop(desiredTop, p);
+            }
+            else
+            {
+                ClampToWorkArea(p, h);
+            }
+        }
+        finally
+        {
+            _isAdjustingBounds = false;
+        }
+    }
+
+    private void ClampToWorkArea(NativeMethods.MonitorPlacement p, double? knownHeight = null)
+    {
+        var work = p.WorkAreaDip;
+        double w = Width;
+        double h = knownHeight ?? (ActualHeight > 10 ? ActualHeight : MinHeight);
+        const double margin = 12.0;
+
+        double maxLeft = Math.Max(work.Left + margin, work.Right - w - margin);
+        double maxTop = Math.Max(work.Top + margin, work.Bottom - h - margin);
+
+        var (curLeft, curTop) = ToDipPosition(p);
+        double clampedLeft = Math.Clamp(curLeft, work.Left + margin, maxLeft);
+        double clampedTop = Math.Clamp(curTop, work.Top + margin, maxTop);
+        ApplyDipPosition(clampedLeft, clampedTop, p);
+    }
+
+    private (double LeftDip, double TopDip) ToDipPosition(NativeMethods.MonitorPlacement p)
+    {
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
+        {
+            double wpfScaleX = target.TransformToDevice.M11;
+            double wpfScaleY = target.TransformToDevice.M22;
+            if (wpfScaleX > 0 && wpfScaleY > 0 && p.ScaleX > 0 && p.ScaleY > 0)
+                return (Left * wpfScaleX / p.ScaleX, Top * wpfScaleY / p.ScaleY);
+        }
+
+        return (Left, Top);
+    }
+
+    private void ApplyDipTop(double top, NativeMethods.MonitorPlacement p)
+    {
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
+        {
+            double wpfScaleY = target.TransformToDevice.M22;
+            if (wpfScaleY > 0)
+            {
+                Top = top * p.ScaleY / wpfScaleY;
+                return;
+            }
+        }
+
+        Top = top;
+    }
+
+    private void ApplyDipPosition(double left, double top, NativeMethods.MonitorPlacement p)
+    {
         if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
         {
             double wpfScaleX = target.TransformToDevice.M11;
@@ -288,18 +406,6 @@ internal partial class FlyoutWindow : Window
         Top = top;
     }
 
-    private void AnimateOpen()
-    {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(150);
-
-        var fade = new DoubleAnimation(0, 1, duration) { EasingFunction = ease };
-        var slide = new DoubleAnimation(10, 0, duration) { EasingFunction = ease };
-
-        RootShell.BeginAnimation(OpacityProperty, fade);
-        ShellTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
-    }
-
     private void BuildProfiles()
     {
         ProfilesPanel.Children.Clear();
@@ -308,7 +414,7 @@ internal partial class FlyoutWindow : Window
         {
             ProfilesPanel.Children.Add(new TextBlock
             {
-                Text = "No profiles configured — add one in Settings.",
+                Text = "No profiles configured",
                 Style = (Style)Resources["MutedTextStyle"]
             });
             return;
@@ -317,6 +423,7 @@ internal partial class FlyoutWindow : Window
         foreach (var profile in profiles)
         {
             bool active = UiHelpers.IsProfileActive(_desk, profile);
+            string title = string.IsNullOrWhiteSpace(profile.Name) ? "Unnamed" : profile.Name;
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (active)
@@ -334,32 +441,20 @@ internal partial class FlyoutWindow : Window
 
             var textBlock = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(profile.Name) ? "Unnamed" : profile.Name,
+                Text = title,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium,
                 FontSize = 12
             };
             textBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
             content.Children.Add(textBlock);
 
-            if (!string.IsNullOrWhiteSpace(profile.Shortcut))
-            {
-                var shortcut = new TextBlock
-                {
-                    Text = profile.Shortcut,
-                    FontSize = 10,
-                    Margin = new Thickness(6, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                shortcut.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-                content.Children.Add(shortcut);
-            }
-
             var btn = new Button
             {
                 Style = (Style)Resources["FluentButtonStyle"],
                 Content = content,
-                Padding = new Thickness(10, 5, 10, 5),
-                Margin = new Thickness(0, 0, 6, 6)
+                Padding = new Thickness(11, 5, 11, 5),
+                Margin = new Thickness(0, 0, 6, 4),
+                ToolTip = string.IsNullOrWhiteSpace(profile.Shortcut) ? $"Apply {title}" : $"Apply {title} ({profile.Shortcut})"
             };
             if (active)
             {
@@ -373,75 +468,99 @@ internal partial class FlyoutWindow : Window
 
     private void BuildAudio()
     {
-        var outputs = UiHelpers.OrderedEndpoints(_desk, input: false);
-        var activeOutput = outputs.FirstOrDefault(e => e.Default) ?? outputs.FirstOrDefault(e => e.Available);
-
-        OutputControlRow.IsEnabled = activeOutput is not null;
-        OutputPresetsRow.IsEnabled = activeOutput is not null;
-        if (activeOutput is not null)
+        bool prevUpdating = _isUpdatingUi;
+        _isUpdatingUi = true;
+        try
         {
-            ActiveOutputStatusText.Text = _desk.Name(activeOutput.Id, activeOutput.Name);
-            OutputMuteIcon.Data = activeOutput.Muted ? UiHelpers.Icons.SpeakerMuted : UiHelpers.Icons.Speaker;
-            OutputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeOutput.Muted ? "DangerBrush" : "TextPrimaryBrush");
-            if (!_isDraggingOutput)
-                OutputVolumeSlider.Value = Math.Clamp(activeOutput.Volume, 0, 100);
-            OutputVolumeText.Text = activeOutput.Muted ? "Muted" : $"{activeOutput.Volume}%";
-        }
-        else
-        {
-            ActiveOutputStatusText.Text = "No output device";
-            OutputMuteIcon.Data = UiHelpers.Icons.SpeakerMuted;
-            OutputVolumeSlider.Value = 0;
-            OutputVolumeText.Text = "—";
-        }
+            var outputs = UiHelpers.OrderedEndpoints(_desk, input: false);
+            var activeOutput = ActiveOutput();
 
-        OutputEndpointsStack.Children.Clear();
-        BuildEndpointGroup(
-            OutputEndpointsStack,
-            outputs,
-            emptyMessage: "No active output devices.",
-            showUnavailable: _showUnavailableOutputs,
-            toggleUnavailable: () =>
+            OutputControlRow.IsEnabled = activeOutput is not null;
+            OutputChooserButton.IsEnabled = outputs.Count > 0;
+            if (activeOutput is not null)
             {
-                _showUnavailableOutputs = !_showUnavailableOutputs;
-                BuildAudio();
-            });
-
-        var inputs = UiHelpers.OrderedEndpoints(_desk, input: true);
-        var activeInput = inputs.FirstOrDefault(e => e.Default) ?? inputs.FirstOrDefault(e => e.Available);
-
-        InputControlRow.IsEnabled = activeInput is not null;
-        MicTestButton.IsEnabled = activeInput is not null && activeInput.Available;
-        if (_isMicTesting && (activeInput is null || !activeInput.Available || !string.Equals(activeInput.Id, _testingMicId, StringComparison.OrdinalIgnoreCase)))
-            StopMicMeterImmediate();
-
-        if (activeInput is not null)
-        {
-            InputMuteIcon.Data = activeInput.Muted ? UiHelpers.Icons.MicMuted : UiHelpers.Icons.Mic;
-            InputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeInput.Muted ? "DangerBrush" : "TextPrimaryBrush");
-            if (!_isDraggingInput)
-                InputVolumeSlider.Value = Math.Clamp(activeInput.Volume, 0, 100);
-            InputVolumeText.Text = activeInput.Muted ? "Muted" : $"{activeInput.Volume}%";
-        }
-        else
-        {
-            StopMicMeterImmediate();
-            InputMuteIcon.Data = UiHelpers.Icons.MicMuted;
-            InputVolumeSlider.Value = 0;
-            InputVolumeText.Text = "—";
-        }
-
-        InputEndpointsStack.Children.Clear();
-        BuildEndpointGroup(
-            InputEndpointsStack,
-            inputs,
-            emptyMessage: "No active microphone inputs.",
-            showUnavailable: _showUnavailableInputs,
-            toggleUnavailable: () =>
+                ActiveOutputStatusText.Text = _desk.Name(activeOutput.Id, activeOutput.Name);
+                OutputMuteIcon.Data = activeOutput.Muted ? UiHelpers.Icons.SpeakerMuted : UiHelpers.Icons.Speaker;
+                OutputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeOutput.Muted ? "DangerBrush" : "TextPrimaryBrush");
+                if (!_isDraggingOutput)
+                    OutputVolumeSlider.Value = Math.Clamp(activeOutput.Volume, 0, 100);
+                OutputVolumeText.Text = activeOutput.Muted ? "Muted" : $"{activeOutput.Volume}%";
+            }
+            else
             {
-                _showUnavailableInputs = !_showUnavailableInputs;
-                BuildAudio();
-            });
+                ActiveOutputStatusText.Text = "No output device";
+                OutputMuteIcon.Data = UiHelpers.Icons.SpeakerMuted;
+                OutputMuteIcon.SetResourceReference(Shape.StrokeProperty, "TextMutedBrush");
+                OutputVolumeSlider.Value = 0;
+                OutputVolumeText.Text = "—";
+            }
+
+            OutputChooserChevron.Data = _isOutputChooserExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+            OutputEndpointsStack.Children.Clear();
+            OutputEndpointsStack.Visibility = _isOutputChooserExpanded ? Visibility.Visible : Visibility.Collapsed;
+            if (_isOutputChooserExpanded)
+            {
+                BuildEndpointGroup(
+                    OutputEndpointsStack,
+                    outputs,
+                    emptyMessage: "No active output devices.",
+                    showUnavailable: _showUnavailableOutputs,
+                    toggleUnavailable: () =>
+                    {
+                        _showUnavailableOutputs = !_showUnavailableOutputs;
+                        BuildAudio();
+                    });
+            }
+
+            var inputs = UiHelpers.OrderedEndpoints(_desk, input: true);
+            var activeInput = ActiveInput();
+
+            InputControlRow.IsEnabled = activeInput is not null;
+            InputChooserButton.IsEnabled = inputs.Count > 0;
+            MicTestButton.IsEnabled = activeInput is not null && activeInput.Available;
+            if (_isMicTesting && (activeInput is null || !activeInput.Available || !string.Equals(activeInput.Id, _testingMicId, StringComparison.OrdinalIgnoreCase)))
+                StopMicMeterImmediate();
+
+            if (activeInput is not null)
+            {
+                ActiveInputStatusText.Text = _desk.Name(activeInput.Id, activeInput.Name);
+                InputMuteIcon.Data = activeInput.Muted ? UiHelpers.Icons.MicMuted : UiHelpers.Icons.Mic;
+                InputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeInput.Muted ? "DangerBrush" : "TextPrimaryBrush");
+                if (!_isDraggingInput)
+                    InputVolumeSlider.Value = Math.Clamp(activeInput.Volume, 0, 100);
+                InputVolumeText.Text = activeInput.Muted ? "Muted" : $"{activeInput.Volume}%";
+            }
+            else
+            {
+                StopMicMeterImmediate();
+                ActiveInputStatusText.Text = "No microphone";
+                InputMuteIcon.Data = UiHelpers.Icons.MicMuted;
+                InputMuteIcon.SetResourceReference(Shape.StrokeProperty, "TextMutedBrush");
+                InputVolumeSlider.Value = 0;
+                InputVolumeText.Text = "—";
+            }
+
+            InputChooserChevron.Data = _isInputChooserExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+            InputEndpointsStack.Children.Clear();
+            InputEndpointsStack.Visibility = _isInputChooserExpanded ? Visibility.Visible : Visibility.Collapsed;
+            if (_isInputChooserExpanded)
+            {
+                BuildEndpointGroup(
+                    InputEndpointsStack,
+                    inputs,
+                    emptyMessage: "No active microphone inputs.",
+                    showUnavailable: _showUnavailableInputs,
+                    toggleUnavailable: () =>
+                    {
+                        _showUnavailableInputs = !_showUnavailableInputs;
+                        BuildAudio();
+                    });
+            }
+        }
+        finally
+        {
+            _isUpdatingUi = prevUpdating;
+        }
     }
 
     private void BuildEndpointGroup(
@@ -455,7 +574,9 @@ internal partial class FlyoutWindow : Window
         var unavailable = endpoints.Where(e => !e.Available).ToList();
 
         if (available.Count == 0)
+        {
             host.Children.Add(BuildEmptyHint(emptyMessage));
+        }
         else
         {
             foreach (var ep in available)
@@ -527,8 +648,8 @@ internal partial class FlyoutWindow : Window
         }
         else
         {
-            row.Background = Brushes.Transparent;
-            row.BorderBrush = Brushes.Transparent;
+            row.SetResourceReference(Border.BackgroundProperty, "CardElevatedBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
         }
 
         if (available)
@@ -539,7 +660,7 @@ internal partial class FlyoutWindow : Window
             };
             row.MouseLeave += (_, _) =>
             {
-                if (!isDefault) row.Background = Brushes.Transparent;
+                if (!isDefault) row.SetResourceReference(Border.BackgroundProperty, "CardElevatedBrush");
             };
             row.MouseLeftButtonUp += (_, _) =>
             {
@@ -557,18 +678,16 @@ internal partial class FlyoutWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Active radio/status dot
         var dot = new Ellipse
         {
-            Width = 8,
-            Height = 8,
+            Width = 7,
+            Height = 7,
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
         dot.SetResourceReference(Shape.FillProperty, isDefault ? "AccentBrush" : (available ? "TextMutedBrush" : "DividerBrush"));
         grid.Children.Add(dot);
 
-        // Name + optional Pin/State
         var namePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var nameText = new TextBlock
         {
@@ -576,7 +695,7 @@ internal partial class FlyoutWindow : Window
             FontSize = 12,
             FontWeight = isDefault ? FontWeights.SemiBold : FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 225
+            MaxWidth = 220
         };
         nameText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
         namePanel.Children.Add(nameText);
@@ -595,7 +714,6 @@ internal partial class FlyoutWindow : Window
         Grid.SetColumn(namePanel, 1);
         grid.Children.Add(namePanel);
 
-        // Right status / quick mute
         var rightPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (!available)
         {
@@ -733,9 +851,15 @@ internal partial class FlyoutWindow : Window
             CameraIdleOverlay.Visibility = Visibility.Visible;
             CameraStopOverlayButton.Visibility = Visibility.Collapsed;
             CameraOverlayTitle.Text = errorTitle ?? (hasCamera ? "Camera is off" : "No camera detected");
-            CameraOverlayHint.Text = errorHint ?? (hasCamera
-                ? "Starts only when requested and releases on hide."
-                : "Connect a camera and refresh DeskControl.");
+            if (!string.IsNullOrWhiteSpace(errorHint))
+            {
+                CameraOverlayHint.Text = errorHint;
+                CameraOverlayHint.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                CameraOverlayHint.Visibility = Visibility.Collapsed;
+            }
             CameraStartButton.Content = errorTitle is not null ? "Retry" : "Start Preview";
             CameraStartButton.Visibility = _isCameraStarting || !hasCamera ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -789,7 +913,7 @@ internal partial class FlyoutWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             {
                 Interlocked.Exchange(ref _frameDispatchQueued, 0);
-                if (token != _cameraSessionToken || !_isCameraStreaming || !IsVisible)
+                if (token != _cameraSessionToken || !_isCameraStreaming || !IsVisible || WindowState == WindowState.Minimized)
                 {
                     Interlocked.Exchange(ref _pendingFrame, null);
                     return;
@@ -804,13 +928,19 @@ internal partial class FlyoutWindow : Window
 
     private void BuildPeripherals()
     {
-        DevicesStack.Children.Clear();
         var devices = UiHelpers.OrderedPeripherals(_desk);
-        DevicesCountText.Text = $"{devices.Count(d => d.Connected)}/{devices.Count}";
+        int connectedCount = devices.Count(d => d.Connected);
+        DevicesCountText.Text = devices.Count == 0
+            ? "None"
+            : $"{connectedCount}/{devices.Count} connected";
+
+        DevicesStack.Children.Clear();
+        if (!_isPeripheralsExpanded)
+            return;
 
         if (devices.Count == 0)
         {
-            DevicesStack.Children.Add(BuildEmptyHint("No peripherals detected. Click Connect / Echo or Refresh."));
+            DevicesStack.Children.Add(BuildEmptyHint("No peripherals detected."));
             return;
         }
 
@@ -863,7 +993,6 @@ internal partial class FlyoutWindow : Window
 
         var stack = new StackPanel();
 
-        // Main row
         var headerGrid = new Grid { Cursor = Cursors.Hand };
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1082,6 +1211,29 @@ internal partial class FlyoutWindow : Window
         _desk.Audio.FirstOrDefault(e => e.Input && e.Default)
         ?? _desk.Audio.FirstOrDefault(e => e.Input && e.Available);
 
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || e.ButtonState != MouseButtonState.Pressed)
+            return;
+
+        if (e.OriginalSource is DependencyObject source && FindAncestorButton(source) is not null)
+            return;
+
+        _userMovedWindow = true;
+        DragMove();
+    }
+
+    private static ButtonBase? FindAncestorButton(DependencyObject? current)
+    {
+        while (current is not null)
+        {
+            if (current is ButtonBase button)
+                return button;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
     private void TopmostButton_Changed(object sender, RoutedEventArgs e)
     {
         if (_isUpdatingUi) return;
@@ -1103,6 +1255,10 @@ internal partial class FlyoutWindow : Window
         _openSettings();
     }
 
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => Dismiss();
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Dismiss();
+
     private void ExitButton_Click(object sender, RoutedEventArgs e)
     {
         Dismiss();
@@ -1112,23 +1268,23 @@ internal partial class FlyoutWindow : Window
     private void DismissToast_Click(object sender, RoutedEventArgs e) =>
         ToastBanner.Visibility = Visibility.Collapsed;
 
+    private void OutputChooserButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isOutputChooserExpanded = !_isOutputChooserExpanded;
+        BuildAudio();
+    }
+
+    private void InputChooserButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isInputChooserExpanded = !_isInputChooserExpanded;
+        BuildAudio();
+    }
+
     private void OutputMuteButton_Click(object sender, RoutedEventArgs e)
     {
         var ep = ActiveOutput();
         if (ep is not null)
             _desk.Mute(ep.Id, !ep.Muted);
-    }
-
-    private void OutputPreset_Click(object sender, RoutedEventArgs e)
-    {
-        var ep = ActiveOutput();
-        if (ep is null || sender is not Button btn) return;
-        if (int.TryParse(btn.Tag as string, out int vol))
-        {
-            _desk.Volume(ep.Id, vol);
-            if (ep.Muted && vol > 0)
-                _desk.Mute(ep.Id, false);
-        }
     }
 
     private void OutputSlider_PreviewMouseDown(object sender, MouseButtonEventArgs e) => _isDraggingOutput = true;
@@ -1186,7 +1342,7 @@ internal partial class FlyoutWindow : Window
 
     private void MicTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isMicTesting || !IsVisible || string.IsNullOrWhiteSpace(_testingMicId))
+        if (!_isMicTesting || !IsVisible || WindowState == WindowState.Minimized || string.IsNullOrWhiteSpace(_testingMicId))
         {
             StopMicMeterImmediate();
             return;
@@ -1229,6 +1385,14 @@ internal partial class FlyoutWindow : Window
 
         if (!_isCameraExpanded)
             StopCameraImmediate();
+    }
+
+    private void PeripheralsExpandButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isPeripheralsExpanded = !_isPeripheralsExpanded;
+        PeripheralsBodyPanel.Visibility = _isPeripheralsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        PeripheralsChevronIcon.Data = _isPeripheralsExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+        BuildPeripherals();
     }
 
     private void CameraSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1285,6 +1449,25 @@ internal partial class FlyoutWindow : Window
         UiHelpers.OpenWindowsSettings("ms-settings:bluetooth", _notify);
     }
 
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            _wasMinimized = true;
+            StopMicMeterImmediate();
+            StopCameraImmediate();
+        }
+        else if (WindowState == WindowState.Normal && _wasMinimized)
+        {
+            _wasMinimized = false;
+            if (IsVisible)
+            {
+                Topmost = _desk.Config.Topmost;
+                RefreshAll();
+            }
+        }
+    }
+
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         LastDeactivatedUtc = DateTime.UtcNow;
@@ -1307,7 +1490,8 @@ internal partial class FlyoutWindow : Window
         if (!_allowRealClose)
         {
             e.Cancel = true;
-            Hide();
+            if (WindowState != WindowState.Minimized)
+                WindowState = WindowState.Minimized;
         }
     }
 }
