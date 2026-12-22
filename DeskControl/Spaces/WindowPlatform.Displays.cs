@@ -17,10 +17,14 @@ internal sealed partial class WindowPlatform
     {
         get
         {
-            RefreshDisplays();
-            return GetCursorPos(out var point) && monitors.TryGetValue(MonitorFromPoint(point, 2), out var monitor)
-                ? monitor.Display.Id : monitors.Values.FirstOrDefault(m => m.Display.Primary)?.Display.Id ?? "";
+            return GetCursorPos(out var point) ? DisplayAt(point) : "";
         }
+    }
+
+    public string DisplayAt(Point point)
+    {
+        RefreshDisplays();
+        return monitors.TryGetValue(MonitorFromPoint(point, 2), out var monitor) ? monitor.Display.Id : "";
     }
 
     public IReadOnlyList<DisplayInfo> Displays()

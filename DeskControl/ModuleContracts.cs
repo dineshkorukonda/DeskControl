@@ -78,8 +78,10 @@ internal interface IWindowPlatform : IDisposable
     IReadOnlyList<AppWindow> Windows();
     string CursorDisplay { get; }
     long Foreground { get; }
+    string DisplayAt(Point point) => CursorDisplay;
     bool Exists(string key);
     bool Minimize(AppWindow window);
+    bool MinimizePending(AppWindow window) => false;
     bool Restore(AppWindow window);
     bool Move(AppWindow window, DisplayInfo target, Rectangle bounds);
     void Focus(AppWindow window);

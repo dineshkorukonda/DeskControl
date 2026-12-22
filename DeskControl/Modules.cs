@@ -200,13 +200,13 @@ internal sealed class Modules : IModules, IDisposable
         alert(warning);
     });
 
-    private void Command(string action)
+    private void Command(string action,System.Drawing.Point point)
     {
         if(action==SpaceInputs.Recover) { RestoreAll();return; }
-        if(action==SpaceInputs.Overview) { Overview();return; }
-        string display=CursorDisplay;
         Operate(e=>
         {
+            string display=platform!.DisplayAt(point);
+            if(action==SpaceInputs.Overview) { OverviewRequested?.Invoke(display);return; }
             var view=e.Views.FirstOrDefault(v=>v.Display.Id==display);
             if(view==null) return;
             e.RememberFocus(platform!.Foreground);

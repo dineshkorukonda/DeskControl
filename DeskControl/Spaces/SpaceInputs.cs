@@ -23,13 +23,13 @@ internal sealed class SpaceInputs : IDisposable
 
     private readonly HwndSource source=new(new HwndSourceParameters("DeskSpaces.Commands"){ParentWindow=-3});
     private readonly Dictionary<int,string> registered=[];
-    private readonly Action<string> dispatch;
+    private readonly Action<string,System.Drawing.Point> dispatch;
     private readonly MouseProc callback;
     private nint hook;
     private bool keep;
     private bool disposed;
 
-    public SpaceInputs(Action<string> dispatch)
+    public SpaceInputs(Action<string,System.Drawing.Point> dispatch)
     {
         this.dispatch=dispatch;
         callback=Mouse;
@@ -87,12 +87,13 @@ internal sealed class SpaceInputs : IDisposable
         if(message==0x312 && registered.TryGetValue((int)w,out var action))
         {
             handled=true;
-            Queue(action);
+            int position=GetMessagePos();
+            Queue(action,new((short)position,(short)(position>>16)));
         }
         return 0;
     }
 
-    private void Queue(string action)=>source.Dispatcher.InvokeAsync(()=>{if(!disposed) dispatch(action);});
+    private void Queue(string action,System.Drawing.Point point)=>source.Dispatcher.InvokeAsync(()=>{if(!disposed) dispatch(action,point);});
 
     private nint Mouse(int code,nint message,nint data)
     {
@@ -101,7 +102,7 @@ internal sealed class SpaceInputs : IDisposable
             int side=(int)((uint)Marshal.ReadInt32(data,8)>>16);
             if(side is 1 or 2)
             {
-                if(message==0x20B) Queue(side==1?Previous:Next);
+                if(message==0x20B) Queue(side==1?Previous:Next,new(Marshal.ReadInt32(data),Marshal.ReadInt32(data,4)));
                 if(!keep) return 1;
             }
         }
@@ -123,6 +124,7 @@ internal sealed class SpaceInputs : IDisposable
     }
 
     private delegate nint MouseProc(int code,nint message,nint data);
+    [DllImport("user32.dll")] private static extern int GetMessagePos();
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hwnd,int id,uint mods,uint key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hwnd,int id);
     [DllImport("user32.dll")] private static extern nint SetWindowsHookExW(int type,MouseProc callback,nint module,uint thread);

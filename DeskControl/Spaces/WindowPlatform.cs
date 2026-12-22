@@ -130,6 +130,13 @@ internal sealed partial class WindowPlatform : IWindowPlatform
         catch(System.ComponentModel.Win32Exception) { return true; }
     }
 
+    private readonly HashSet<string> pending = [];
+    public bool MinimizePending(AppWindow window)
+    {
+        if (window.Minimized) pending.Remove(window.Key);
+        return pending.Contains(window.Key);
+    }
+
     public bool Minimize(AppWindow window)
     {
         if (Verify(window, out _) is not { Minimized: false } current || current.DisplayId != window.DisplayId)
@@ -137,17 +144,20 @@ internal sealed partial class WindowPlatform : IWindowPlatform
         var hwnd = (nint)window.Handle;
         if (!ShowWindowAsync(hwnd, ShowMinNoActive)) return false;
         // The journal remains authoritative if the target is slow to process the request.
-        WaitUntil(() => IsIconic(hwnd));
+        if (!WaitUntil(() => IsIconic(hwnd))) pending.Add(window.Key);
+        else pending.Remove(window.Key);
         return true;
     }
 
     public bool Restore(AppWindow window)
     {
         if (Verify(window, out _) is not { } current) return false;
-        if (!current.Minimized) return true;
+        // Even a visible journaled window can have a minimize waiting in its queue.
+        // Enqueue the inverse operation on that same thread before retiring the entry.
         var hwnd = (nint)window.Handle;
-        return ShowWindowAsync(hwnd, ShowNoActivate) &&
-            WaitUntil(() => !IsIconic(hwnd) && IsWindowVisible(hwnd));
+        if (!ShowWindowAsync(hwnd, ShowNoActivate)) return false;
+        pending.Remove(window.Key);
+        return WaitUntil(() => !IsIconic(hwnd) && IsWindowVisible(hwnd));
     }
 
     private static bool WaitUntil(Func<bool> ready)

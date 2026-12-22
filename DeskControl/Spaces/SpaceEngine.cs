@@ -90,6 +90,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
     {
         var next=platform.Displays();
         if (next.Count==0) return;
+        var previous=windows;
         displays=next.OrderByDescending(d=>d.Primary).ToDictionary(d=>d.Id);
         foreach (var display in displays.Values) AddDisplay(display);
         windows=platform.Windows().ToDictionary(w=>w.Key);
@@ -112,7 +113,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
                 if (rule!=null) Assign(w,rule.DisplayId,rule.SpaceId);
                 continue;
             }
-            if (!w.Minimized) Parked.Remove(w.Key);
+            if (!platform.MinimizePending(w) && !w.Minimized) Parked.Remove(w.Key);
             if (!displays.TryGetValue(a.Display,out var screen))
             {
                 a.Away=true;
@@ -136,6 +137,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
             }
             else if (!w.Minimized && !Parked.Contains(w.Key)) a.Bounds=w.Bounds;
             if (!Valid(a.Display,a.Space)) a.Space=Group(a.Display).Active;
+            if (!previous.ContainsKey(w.Key)) Reconcile(windows[w.Key]);
             if (Parked.Contains(w.Key) && (a.Pinned || a.Space==Group(a.Display).Active))
                 Release(windows[w.Key]);
         }
@@ -180,7 +182,7 @@ internal sealed class SpaceEngine(IWindowPlatform platform, SpaceState state, Ac
     private void Release(AppWindow w)
     {
         if (!Parked.Contains(w.Key)) return;
-        if (w.Minimized && !platform.Restore(w)) return;
+        if (!platform.Restore(w)) return;
         Parked.Remove(w.Key);
         windows[w.Key]=w with {Minimized=false};
     }

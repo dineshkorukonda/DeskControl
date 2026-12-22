@@ -13,6 +13,20 @@ public sealed class SpacesTests
     }
 
     [Fact]
+    public void ReenableReappliesAssignmentsWithoutRestoringUserMinimizedWindows()
+    {
+        var engine = Start();
+        engine.Step("a", 1);
+        engine.RestoreAll();
+        Assert.False(native.Items[1].Minimized);
+        Start();
+        Assert.True(native.Items[1].Minimized);
+        Assert.False(native.Items[2].Minimized);
+        Assert.True(native.Items[3].Minimized);
+        Assert.Single(state.Parked);
+    }
+
+    [Fact]
     public void IndependentSwitchRestoresFocusAndLeavesUserMinimizedAlone()
     {
         var engine = Start();
@@ -26,6 +40,33 @@ public sealed class SpacesTests
         Assert.True(native.Items[3].Minimized);
         Assert.Equal(1,native.Foreground);
         Assert.Equal("Development", engine.Views.Single(x=>x.Display.Id=="b").Spaces.First().Name);
+    }
+
+    [Fact]
+    public void RecoveryOrdersRestoreAfterADelayedMinimize()
+    {
+        var engine=Start();
+        native.DelayMinimize=true;
+        engine.Step("a",1);
+        Assert.False(native.Items[1].Minimized);
+        engine.Scan();
+        Assert.Single(state.Parked);
+        engine.RestoreAll();
+        Assert.Equal(new long[]{1,1},native.Operations);
+        Assert.Empty(state.Parked);
+    }
+
+    [Fact]
+    public void InactiveAssignmentReconcilesWhenFirstAvailableAfterStartup()
+    {
+        var engine=Start();
+        engine.Step("a",1);
+        engine.RestoreAll();
+        native.Cloaked=1;
+        engine=Start();
+        native.Cloaked=0;
+        engine.Scan();
+        Assert.True(native.Items[1].Minimized);
     }
 
     [Fact]
@@ -206,7 +247,9 @@ public sealed class SpacesTests
         public event Action? DisplaysChanged {add{} remove{}}
         public long Cloaked;
         public IReadOnlyList<AppWindow> Windows()=>Items.Values.Where(w=>w.Handle!=Cloaked).ToList();
-        public bool Minimize(AppWindow w) {Operations.Add(w.Handle); Items[w.Handle]=w with{Minimized=true};return true;}
+        public bool DelayMinimize;
+        public bool MinimizePending(AppWindow w)=>DelayMinimize && Operations.Contains(w.Handle);
+        public bool Minimize(AppWindow w) {Operations.Add(w.Handle); if(!DelayMinimize) Items[w.Handle]=w with{Minimized=true};return true;}
         public bool Exists(string key)=>Items.Values.Any(w=>w.Key==key);
         public bool Restore(AppWindow w) {Operations.Add(w.Handle); Items[w.Handle]=w with{Minimized=false};return true;}
         public bool Move(AppWindow w, DisplayInfo d,Rectangle bounds){Items[w.Handle]=w with{DisplayId=d.Id,Bounds=bounds};return true;}
