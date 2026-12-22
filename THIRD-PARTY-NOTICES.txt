@@ -1,3 +1,12 @@
+TranslucentTB 2026.4, copyright the TranslucentTB contributors
+https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
+
+The Windows package includes this independent program unmodified under the GNU
+General Public License version 3. See DeskStyle/TranslucentTB-LICENSE.md and
+DeskStyle/TranslucentTB-2026.4-source.zip for its license and corresponding
+source, including build instructions in CONTRIBUTING.md.
+Upstream revision 05bbdf57c8a185bfbb44e5f11457e45365994e82.
+
 NAudio.Core and NAudio.Wasapi 2.2.1
 https://github.com/naudio/NAudio
 

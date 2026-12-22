@@ -38,7 +38,9 @@ Rules apply to newly discovered windows. Use a title fragment to distinguish two
 
 ## Taskbar appearance
 
-DeskStyle reports taskbar compatibility and links to Windows **Transparency effects** under Personalization → Colors. This release offers only the Windows default appearance. Neither taskbar on the tested Windows 11 build exposed a reversible way to change its XAML background. Reset clears DeskStyle preferences and leaves Windows settings alone.
+Open **Settings → Taskbar Appearance**. Select **Transparent** for a clear background on every taskbar, **Translucent** for a tint with adjustable opacity, **Blur** for adjustable softness, or **Solid** for an opaque color. The change is saved immediately. **Default**, **Reset Stock**, switching off DeskStyle and exiting DeskControl restore the Windows appearance. Reset also clears the saved style.
+
+The Windows x64 package includes the unmodified [TranslucentTB 2026.4 portable release](https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4), its source and GPLv3 license. DeskControl starts one copy while styling is active. It has no separate startup entry or visible tray icon. Exit any independently running copy first. The helper uses Explorer extensions to change XAML backgrounds. Windows updates can affect compatibility. Acrylic is unavailable in this version.
 
 ## Profiles
 
@@ -70,7 +72,9 @@ dotnet run --project DeskControl -- --open
 .\package.ps1
 ```
 
-Packaging creates a self-contained win-x64 directory, ZIP and SHA-256 checksum under `artifacts`. Use a fresh PowerShell session for the optional hardware checks below. The scan requires stable devices. The route test briefly changes live defaults and attempts to restore each role. Run it outside calls with two or more active outputs and microphones.
+Packaging creates a self-contained win-x64 directory, ZIP and SHA-256 checksum under `artifacts`. Packaging fetches pinned TranslucentTB archives from GitHub on the first build and verifies their checksums. For a development build, run `.\tools\PrepareDeskStyle.ps1 -OutputFolder .\DeskControl\bin\Release\net10.0-windows10.0.22621.0` after building to enable custom effects. No downloads occur at runtime.
+
+Use a fresh PowerShell session for the optional hardware checks below. The scan requires stable devices. The route test briefly changes live defaults and attempts to restore each role. Run it outside calls with two or more active outputs and microphones.
 
 ```powershell
 $env:DESKCONTROL_SCAN_TEST = "1"

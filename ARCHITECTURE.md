@@ -8,7 +8,7 @@ Windows virtual desktops span monitors. DeskSpaces groups ordinary windows by mo
 
 SpaceInputs registers hotkeys and optionally listens for side buttons. It queues the original pointer coordinates for dispatch. The dispatcher serializes switches and coalesces WinEvent, display and power notifications. Monitor identity uses EDID where available. On disconnect Windows handles relocation while the engine retains assignments and releases minimized windows. On reconnect the engine scales saved bounds to the new working area.
 
-IBarService isolates the read-only Explorer and Windows transparency probe. Each status read enumerates current taskbars without retaining handles. There is no shell injection, Explorer restart, permanent service or recovery watchdog.
+IBarService isolates the Explorer probe and optional PortableStyle adapter. The app verifies the packaged archive before extracting the official TranslucentTB program to its own local data folder. The adapter writes the helper's portable JSON settings and manages only its own child process. The helper implements Explorer integration, taskbar discovery, event handling and restoration. Normal shutdown sends a close request to the verified child window. A Windows job object ties the helper lifetime to DeskControl. No second startup entry is created.
 
 The executable runs one STA dispatcher per Windows session. A named mutex prevents duplicate instances. Two named event handles let a second invocation request Open or Exit. The per-monitor-v2 manifest requests ordinary user privileges.
 

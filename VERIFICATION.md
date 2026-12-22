@@ -1,3 +1,9 @@
+# Verification for 0.5.0
+
+- Windows 11 build 26300.10253, 1920×1080 landscape and 1080×1920 portrait. Sampled five background pixels per taskbar through Windows screen capture. Both stock samples were uniformly #1C1C1C. Clear showed distinct wallpaper pixels on each monitor. Solid matched #2D4D82 on both. Tint and blur produced distinct samples. Acrylic matched clear even with two different high-opacity tints, so it remains disabled.
+- Used Windows UI Automation to select effects in DeskControl settings. The opacity slider changed the measured color on both monitors and persisted 30 percent. Reset stopped the helper and restored the stock samples.
+- A separate test host exercised the production adapter, including abnormal host termination without disposal. Windows terminated the child and both taskbars returned to their original samples. Explorer stayed responsive with the same process ID. No live Explorer restart, Windows upgrade or dock removal was performed.
+
 # Verification for 0.4.1
 
 - On the two-display Windows 11 workstation, the previous release could bring back an overview on another native desktop. Clicking a card selected the workspace without requesting focus for that card. The updated overview closes on selection and checks the chosen window's identity before restoring it.
