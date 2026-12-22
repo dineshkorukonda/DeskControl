@@ -1,3 +1,10 @@
+# Verification for 0.4.0
+
+- Windows 11 build 26300.10253. The Release suite with DESKCONTROL_SCAN_TEST enabled passed 40 tests. Live audio route switching was skipped to preserve the current defaults.
+- `dotnet run --project tools/SpacesHarness -c Release` exercised disposable windows on two physical displays, including 12 rapid switches, a cross-display move, maximized and user-minimized states, forced controller termination and restart recovery. Access was restricted to the test windows.
+- Simulated tests cover dock changes, unavailable windows, assignment and pin behavior, rule matching, shortcut conflicts, settings initialization and recovery retry. Both actual taskbars exposed XAML content bridges. The compatibility check was read-only.
+- Physical side buttons, real dock removal, sleep and resume, mixed scaling, Explorer restart, live notification behavior, physical camera preview, real application taskbar and Alt+Tab interactions and native snap groups were not verified in this release.
+
 # Verification for 0.3.0
 
 - Release tests with DESKCONTROL_SCAN_TEST enabled passed 21 tests. The live audio switching test was excluded to preserve current Windows routes.

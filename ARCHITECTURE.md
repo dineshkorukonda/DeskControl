@@ -1,5 +1,15 @@
 # Architecture
 
+## Desktop modules
+
+The WPF host owns Core, DeskSpaces and DeskStyle. Module options, workspace collections, focus history, rules and the recovery journal live in `%LOCALAPPDATA%\DeskControl\workspaces.json`. Core keeps its existing settings file. Workspace state is replaced atomically. Titles are used in memory for matching and display. Only explicit rule filters are persisted as matching text.
+
+Windows virtual desktops span monitors. DeskSpaces groups ordinary windows by monitor and workspace ID instead. SpaceEngine journals each pending minimization before calling IWindowPlatform. Only journaled windows qualify for restoration. An assignment uses the process ID, start time and window handle. WindowPlatform checks identity and access before operations, and uses asynchronous Win32 calls with bounded confirmation. Windows remain accessible through Explorer.
+
+SpaceInputs registers hotkeys and optionally listens for side buttons. It queues the original pointer coordinates for dispatch. The dispatcher serializes switches and coalesces WinEvent, display and power notifications. Monitor identity uses EDID where available. On disconnect Windows handles relocation while the engine retains assignments and releases minimized windows. On reconnect the engine scales saved bounds to the new working area.
+
+IBarService isolates the read-only Explorer and Windows transparency probe. Each status read enumerates current taskbars without retaining handles. There is no shell injection, Explorer restart, permanent service or recovery watchdog.
+
 The executable runs one STA dispatcher per Windows session. A named mutex prevents duplicate instances. Two named event handles let a second invocation request Open or Exit. The per-monitor-v2 manifest requests ordinary user privileges.
 
 ## Ownership
