@@ -10,6 +10,67 @@
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
+    <Window.Resources>
+        <Style x:Key="BarEffectRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="11,9"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="Width" Value="152"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FluentFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="CardBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                                <Ellipse x:Name="SelectedDot"
+                                         Grid.Column="1"
+                                         Width="8"
+                                         Height="8"
+                                         VerticalAlignment="Top"
+                                         Margin="6,3,0,0"
+                                         Visibility="Collapsed"
+                                         Fill="{DynamicResource AccentBrush}"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource ControlPressedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="CardBd" Property="BorderThickness" Value="1.5"/>
+                                <Setter TargetName="SelectedDot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
@@ -885,7 +946,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Text="Taskbar Appearance" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Optional Explorer taskbar styling using effects supported on this Windows build." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Customize taskbar transparency and tint. Uses TranslucentTB while active." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
                                 </StackPanel>
                                 <Button Grid.Column="1"
                                         Style="{StaticResource FluentButtonStyle}"
@@ -914,18 +975,32 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <CheckBox x:Name="BarEnabledCheck"
-                                                      Style="{StaticResource FluentToggleSwitchStyle}"
-                                                      Content="Enable taskbar appearance customization"
-                                                      VerticalAlignment="Center"
-                                                      Checked="BarToggle_Changed"
-                                                      Unchecked="BarToggle_Changed"/>
-                                            <Button x:Name="ResetStyleButton"
-                                                    Grid.Column="1"
-                                                    Style="{StaticResource FluentButtonStyle}"
-                                                    Content="Reset Stock"
-                                                    Padding="10,5"
-                                                    Click="ResetBarStyle_Click"/>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <CheckBox x:Name="BarEnabledCheck"
+                                                          Style="{StaticResource FluentToggleSwitchStyle}"
+                                                          Content="Enable taskbar appearance customization"
+                                                          Checked="BarToggle_Changed"
+                                                          Unchecked="BarToggle_Changed"/>
+                                                <TextBlock x:Name="BarHelperNoteText"
+                                                           Text="Uses TranslucentTB while active"
+                                                           Style="{StaticResource MutedTextStyle}"
+                                                           Margin="46,3,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="RefreshStyleStatusButton"
+                                                        Style="{StaticResource FluentButtonStyle}"
+                                                        Content="Refresh"
+                                                        Padding="10,5"
+                                                        Margin="0,0,6,0"
+                                                        ToolTip="Refresh taskbar status and available effects"
+                                                        Click="RefreshBarStyleStatus_Click"/>
+                                                <Button x:Name="ResetStyleButton"
+                                                        Style="{StaticResource FluentButtonStyle}"
+                                                        Content="Reset Stock"
+                                                        Padding="10,5"
+                                                        ToolTip="Reset taskbar appearance to stock Windows defaults and disable customization"
+                                                        Click="ResetBarStyle_Click"/>
+                                            </StackPanel>
                                         </Grid>
 
                                         <Border Background="{DynamicResource CardBackgroundBrush}"
@@ -946,7 +1021,7 @@
                                     <StackPanel>
                                         <TextBlock Text="Compositor Effect" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,4"/>
                                         <TextBlock x:Name="BarEffectsCompatibilityNote"
-                                                   Text="Effects unavailable on this Windows build are disabled."
+                                                   Text="Select an effect to enable customization, or Default for stock taskbar."
                                                    Style="{StaticResource MutedTextStyle}"
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,10"/>
@@ -954,26 +1029,25 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Tint, Opacity & Theme -->
+                                <!-- Tint & Opacity -->
                                 <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                                     <StackPanel>
-                                        <TextBlock Text="Tint, Opacity &amp; Theme" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,6"/>
+                                        <TextBlock Text="Tint &amp; Opacity" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,6"/>
                                         <TextBlock x:Name="BarAppearanceUnsupportedNote"
                                                    Visibility="Collapsed"
                                                    Style="{StaticResource MutedTextStyle}"
-                                                   Text="Tint, opacity, and theme customization are disabled because only the Default effect is supported on this Windows build."
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,10"/>
 
                                         <StackPanel x:Name="BarAppearanceControlsPanel">
-                                            <Grid Margin="0,0,0,12">
+                                            <Grid x:Name="BarTintRow" Margin="0,0,0,12">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="120"/>
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="Tint color (hex)" FontSize="12.5" FontWeight="Medium"/>
+                                                    <TextBlock Text="Tint color (#RRGGBB)" FontSize="12.5" FontWeight="Medium"/>
                                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                                         <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#101010" Margin="0,0,4,0" Tag="#101010" Click="BarTintPreset_Click"/>
                                                         <Button Style="{StaticResource FluentButtonStyle}" Padding="6,2" FontSize="10.5" Content="#000000" Margin="0,0,4,0" Tag="#000000" Click="BarTintPreset_Click"/>
@@ -993,12 +1067,22 @@
                                                 <TextBox x:Name="BarTintBox"
                                                          Grid.Column="2"
                                                          Style="{StaticResource FluentTextBoxStyle}"
+                                                         AutomationProperties.Name="Tint color hex"
+                                                         MaxLength="7"
                                                          VerticalAlignment="Center"
+                                                         TextChanged="BarTintBox_TextChanged"
                                                          LostFocus="BarTintBox_Commit"
                                                          KeyDown="CommitOnEnter_KeyDown"/>
                                             </Grid>
 
-                                            <Grid Margin="0,0,0,12">
+                                            <TextBlock x:Name="BarTintValidationText"
+                                                       Visibility="Collapsed"
+                                                       Foreground="{DynamicResource DangerBrush}"
+                                                       FontSize="11"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,-6,0,10"/>
+
+                                            <Grid x:Name="BarOpacityRow">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="150"/>
@@ -1008,22 +1092,63 @@
                                                 <Slider x:Name="BarOpacitySlider"
                                                         Grid.Column="1"
                                                         Style="{StaticResource FluentSliderStyle}"
+                                                        AutomationProperties.Name="Opacity percent"
                                                         Minimum="0"
                                                         Maximum="100"
+                                                        SmallChange="1"
+                                                        LargeChange="10"
+                                                        TickFrequency="1"
+                                                        IsSnapToTickEnabled="True"
                                                         VerticalAlignment="Center"
                                                         Margin="10,0"
-                                                        PreviewMouseUp="ModuleSliderDrag_Commit"
-                                                        LostMouseCapture="ModuleSliderDrag_Commit"
+                                                        PreviewMouseUp="BarSliderDrag_Commit"
+                                                        MouseLeftButtonUp="BarSliderDrag_Commit"
+                                                        LostMouseCapture="BarSliderDrag_Commit"
+                                                        Thumb.DragCompleted="BarSliderDrag_Commit"
                                                         ValueChanged="BarOpacitySlider_ValueChanged"/>
                                                 <TextBox x:Name="BarOpacityBox"
                                                          Grid.Column="2"
                                                          Style="{StaticResource FluentTextBoxStyle}"
+                                                         AutomationProperties.Name="Opacity value"
                                                          HorizontalContentAlignment="Center"
                                                          LostFocus="BarOpacityBox_Commit"
                                                          KeyDown="CommitOnEnter_KeyDown"/>
                                             </Grid>
 
-                                            <Grid>
+                                            <Grid x:Name="BarBlurRadiusRow" Margin="0,12,0,0" Visibility="Collapsed">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="62"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Blur radius (px)" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                                <Slider x:Name="BarBlurRadiusSlider"
+                                                        Grid.Column="1"
+                                                        Style="{StaticResource FluentSliderStyle}"
+                                                        AutomationProperties.Name="Blur radius"
+                                                        Minimum="0"
+                                                        Maximum="90"
+                                                        SmallChange="1"
+                                                        LargeChange="10"
+                                                        TickFrequency="1"
+                                                        IsSnapToTickEnabled="True"
+                                                        VerticalAlignment="Center"
+                                                        Margin="10,0"
+                                                        PreviewMouseUp="BarSliderDrag_Commit"
+                                                        MouseLeftButtonUp="BarSliderDrag_Commit"
+                                                        LostMouseCapture="BarSliderDrag_Commit"
+                                                        Thumb.DragCompleted="BarSliderDrag_Commit"
+                                                        ValueChanged="BarBlurRadiusSlider_ValueChanged"/>
+                                                <TextBox x:Name="BarBlurRadiusBox"
+                                                         Grid.Column="2"
+                                                         Style="{StaticResource FluentTextBoxStyle}"
+                                                         AutomationProperties.Name="Blur radius value"
+                                                         HorizontalContentAlignment="Center"
+                                                         LostFocus="BarBlurRadiusBox_Commit"
+                                                         KeyDown="CommitOnEnter_KeyDown"/>
+                                            </Grid>
+
+                                            <Grid x:Name="BarThemeRow" Margin="0,12,0,0" Visibility="Collapsed">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="180"/>

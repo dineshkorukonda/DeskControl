@@ -3,7 +3,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -34,8 +36,13 @@ internal partial class SettingsWindow : Window
     }
     private Profile? _selectedProfile;
     private string? _capturingActionKey;
+    private bool _barSliderNeedsCommit;
+    private BarEffect? _checkedEffectInProgress;
     private readonly Dictionary<string, TextBox> _keyTextBoxes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _keyCaptureButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<BarEffect, BarEffectCard> _barEffectCards = new();
+
+    private sealed record BarEffectCard(RadioButton Button, TextBlock Title, TextBlock Subtitle);
 
     private sealed record DeviceSelectItem(string? Id, string Label);
     private sealed record DeviceEntry(string Id, string OriginalName, string Kind);
@@ -144,7 +151,34 @@ internal partial class SettingsWindow : Window
             UpdateModulesStatusBanner(modules);
             BuildXMouseInstructions(modules);
             UpdateStyleStatusBanner(modules);
+            UpdateBarEffectCards(modules);
             UpdateBarAppearanceAvailability(modules);
+
+            if (!BarTintBox.IsKeyboardFocusWithin && TryNormalizeHexTint(modules.Options.Bar.Tint, out var validTint))
+            {
+                if (!string.Equals(BarTintBox.Text, validTint, StringComparison.Ordinal))
+                    BarTintBox.Text = validTint;
+                UpdateTintSwatch(validTint);
+                SetTintValidationError(null);
+            }
+            if (!BarOpacitySlider.IsMouseCaptureWithin && !BarOpacityBox.IsKeyboardFocusWithin)
+            {
+                int opacity = Math.Clamp(modules.Options.Bar.Opacity, 0, 100);
+                if ((int)Math.Round(BarOpacitySlider.Value) != opacity)
+                    BarOpacitySlider.Value = opacity;
+                string opText = opacity.ToString();
+                if (!string.Equals(BarOpacityBox.Text, opText, StringComparison.Ordinal))
+                    BarOpacityBox.Text = opText;
+            }
+            if (!BarBlurRadiusSlider.IsMouseCaptureWithin && !BarBlurRadiusBox.IsKeyboardFocusWithin)
+            {
+                int blurRadius = Math.Clamp(modules.Options.Bar.BlurRadius, 0, 90);
+                if ((int)Math.Round(BarBlurRadiusSlider.Value) != blurRadius)
+                    BarBlurRadiusSlider.Value = blurRadius;
+                string blurText = blurRadius.ToString();
+                if (!string.Equals(BarBlurRadiusBox.Text, blurText, StringComparison.Ordinal))
+                    BarBlurRadiusBox.Text = blurText;
+            }
 
             // Refresh open-window picker & display/space combos only when user is not actively typing/picking in Add Rule.
             if (!IsEditingRuleInputs() && !RuleWindowPickerCombo.IsDropDownOpen && !RuleDisplayCombo.IsDropDownOpen && !RuleSpaceCombo.IsDropDownOpen)
@@ -920,12 +954,18 @@ internal partial class SettingsWindow : Window
         BuildBarEffectButtons(modules);
         UpdateBarAppearanceAvailability(modules);
 
-        BarTintBox.Text = string.IsNullOrWhiteSpace(bar.Tint) ? "#101010" : bar.Tint;
-        UpdateTintSwatch(BarTintBox.Text);
+        string tint = TryNormalizeHexTint(bar.Tint, out var validTint) ? validTint : "#101010";
+        BarTintBox.Text = tint;
+        UpdateTintSwatch(tint);
+        SetTintValidationError(null);
 
         int opacity = Math.Clamp(bar.Opacity, 0, 100);
         BarOpacitySlider.Value = opacity;
         BarOpacityBox.Text = opacity.ToString();
+
+        int blurRadius = Math.Clamp(bar.BlurRadius, 0, 90);
+        BarBlurRadiusSlider.Value = blurRadius;
+        BarBlurRadiusBox.Text = blurRadius.ToString();
 
         foreach (ComboBoxItem item in BarThemeCombo.Items)
         {
@@ -942,23 +982,65 @@ internal partial class SettingsWindow : Window
     private void UpdateBarAppearanceAvailability(IModules modules)
     {
         bool supportsCustomBar = modules.SupportedEffects.Any(e => e != BarEffect.Default);
-        bool isXamlTaskbar = modules.StyleStatus.Contains("XAML", StringComparison.OrdinalIgnoreCase);
-
-        BarAppearanceControlsPanel.IsEnabled = supportsCustomBar;
-        BarAppearanceControlsPanel.Opacity = supportsCustomBar ? 1.0 : 0.48;
-        BarAppearanceUnsupportedNote.Visibility = supportsCustomBar ? Visibility.Collapsed : Visibility.Visible;
+        BarEffect activeEffect = supportsCustomBar && modules.SupportedEffects.Contains(modules.Options.Bar.Effect)
+            ? modules.Options.Bar.Effect
+            : BarEffect.Default;
 
         if (!supportsCustomBar)
         {
-            string reason = isXamlTaskbar
-                ? "Compatibility: Windows 11 Explorer hosts an XAML taskbar whose composition backdrop cannot be reliably verified or restored, so only the stock Default effect is supported."
-                : "Compatibility: Only the stock Default effect is supported on this Windows build, so tint, opacity, and theme controls are disabled.";
+            string reason = string.IsNullOrWhiteSpace(modules.StyleStatus)
+                ? "Only the stock Default effect is available."
+                : modules.StyleStatus;
             BarEffectsCompatibilityNote.Text = reason;
             BarAppearanceUnsupportedNote.Text = reason;
+            BarAppearanceUnsupportedNote.Visibility = Visibility.Visible;
+            BarAppearanceControlsPanel.IsEnabled = false;
+            BarAppearanceControlsPanel.Opacity = 0.48;
+            BarBlurRadiusRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        bool allSupported = Enum.GetValues<BarEffect>().All(e => modules.SupportedEffects.Contains(e));
+        bool acrylicUnsupported = !modules.SupportedEffects.Contains(BarEffect.Acrylic);
+        BarEffectsCompatibilityNote.Text = allSupported
+            ? "Select an effect to enable customization, or Default for stock taskbar."
+            : acrylicUnsupported
+                ? "Select an effect to enable customization. Acrylic is unavailable because it appeared fully clear in Windows testing."
+                : "Unavailable effects are disabled. Select an effect to enable customization.";
+
+        bool supportsTint = activeEffect is BarEffect.Solid or BarEffect.Translucent or BarEffect.Blur or BarEffect.Acrylic;
+        bool supportsOpacity = activeEffect is BarEffect.Translucent or BarEffect.Blur or BarEffect.Acrylic;
+        bool supportsBlur = activeEffect == BarEffect.Blur;
+        bool panelEnabled = supportsTint || supportsOpacity || supportsBlur;
+
+        BarAppearanceControlsPanel.IsEnabled = panelEnabled;
+        BarAppearanceControlsPanel.Opacity = panelEnabled ? 1.0 : 0.48;
+
+        BarTintRow.IsEnabled = supportsTint;
+        BarTintRow.Opacity = supportsTint ? 1.0 : 0.45;
+
+        BarOpacityRow.IsEnabled = supportsOpacity;
+        BarOpacityRow.Opacity = supportsOpacity ? 1.0 : 0.45;
+
+        BarBlurRadiusRow.Visibility = supportsBlur ? Visibility.Visible : Visibility.Collapsed;
+        BarBlurRadiusRow.IsEnabled = supportsBlur;
+        BarBlurRadiusRow.Opacity = supportsBlur ? 1.0 : 0.45;
+
+        if (!panelEnabled)
+        {
+            BarAppearanceUnsupportedNote.Text = activeEffect == BarEffect.Transparent
+                ? "Transparent uses full transparency; tint, opacity, and blur radius do not apply."
+                : "Default uses the stock Windows taskbar appearance; tint, opacity, and blur radius do not apply.";
+            BarAppearanceUnsupportedNote.Visibility = Visibility.Visible;
+        }
+        else if (activeEffect == BarEffect.Solid)
+        {
+            BarAppearanceUnsupportedNote.Text = "Solid uses tint color only; opacity and blur radius do not apply.";
+            BarAppearanceUnsupportedNote.Visibility = Visibility.Visible;
         }
         else
         {
-            BarEffectsCompatibilityNote.Text = "Effects unavailable on this Windows build are disabled.";
+            BarAppearanceUnsupportedNote.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -971,68 +1053,165 @@ internal partial class SettingsWindow : Window
 
     private void BuildBarEffectButtons(IModules modules)
     {
-        BarEffectsPanel.Children.Clear();
-        var supported = new HashSet<BarEffect>(modules.SupportedEffects);
+        if (_barEffectCards.Count == Enum.GetValues<BarEffect>().Length && BarEffectsPanel.Children.Count == _barEffectCards.Count)
+        {
+            UpdateBarEffectCards(modules);
+            return;
+        }
 
+        BarEffectsPanel.Children.Clear();
+        _barEffectCards.Clear();
+
+        var cardStyle = (Style)Resources["BarEffectRadioButtonStyle"];
         foreach (var effect in Enum.GetValues<BarEffect>())
+        {
+            var rb = new RadioButton
+            {
+                Style = cardStyle,
+                GroupName = "BarEffectsGroup"
+            };
+            AutomationProperties.SetName(rb, effect.ToString());
+            AutomationProperties.SetAutomationId(rb, $"BarEffect_{effect}");
+
+            var inner = new StackPanel();
+            var title = new TextBlock
+            {
+                Text = effect.ToString(),
+                FontSize = 12.5
+            };
+            var sub = new TextBlock
+            {
+                FontSize = 10.5,
+                Margin = new Thickness(0, 1, 0, 0)
+            };
+            inner.Children.Add(title);
+            inner.Children.Add(sub);
+            rb.Content = inner;
+
+            var fx = effect;
+            rb.PreviewMouseLeftButtonDown += (_, _) => _checkedEffectInProgress = null;
+            rb.PreviewKeyDown += (_, _) => _checkedEffectInProgress = null;
+            rb.Checked += (_, _) =>
+            {
+                if (_isUpdatingUi) return;
+                _checkedEffectInProgress = fx;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_checkedEffectInProgress == fx)
+                        _checkedEffectInProgress = null;
+                }, System.Windows.Threading.DispatcherPriority.Input);
+                SelectBarEffect(fx);
+            };
+            rb.Click += (_, _) =>
+            {
+                if (_isUpdatingUi) return;
+                if (_checkedEffectInProgress == fx)
+                {
+                    _checkedEffectInProgress = null;
+                    return;
+                }
+                SelectBarEffect(fx);
+            };
+
+            _barEffectCards[effect] = new BarEffectCard(rb, title, sub);
+            BarEffectsPanel.Children.Add(rb);
+        }
+
+        UpdateBarEffectCards(modules);
+    }
+
+    private void UpdateBarEffectCards(IModules modules)
+    {
+        var supported = new HashSet<BarEffect>(modules.SupportedEffects);
+        bool supportsCustomBar = supported.Any(e => e != BarEffect.Default);
+        bool barEnabled = modules.Options.Bar.Enabled;
+        bool styleReady = modules.StyleReady;
+
+        foreach (var (effect, card) in _barEffectCards)
         {
             bool isSupported = supported.Contains(effect);
             bool isSelected = modules.Options.Bar.Effect == effect;
 
-            var rb = new RadioButton
-            {
-                GroupName = "BarEffectsGroup",
-                IsEnabled = isSupported,
-                IsChecked = isSelected,
-                Margin = new Thickness(0, 0, 8, 8),
-                Cursor = isSupported ? Cursors.Hand : Cursors.Arrow,
-                ToolTip = isSupported ? $"Apply {effect} taskbar effect" : $"{effect} is not supported on this Windows build"
-            };
+            card.Button.IsEnabled = isSupported;
+            card.Button.IsChecked = isSelected;
+            string tip = isSupported
+                ? $"Apply {effect} taskbar effect"
+                : effect == BarEffect.Acrylic && supportsCustomBar
+                    ? "Acrylic is unavailable because it appeared fully clear in Windows testing."
+                    : $"{effect} is unavailable";
+            card.Button.ToolTip = tip;
+            AutomationProperties.SetHelpText(card.Button, tip);
 
-            var card = new Border
-            {
-                Width = 148,
-                Padding = new Thickness(10, 8, 10, 8),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                Opacity = isSupported ? 1.0 : 0.45
-            };
-            card.SetResourceReference(Border.BackgroundProperty, isSelected ? "AccentSubtleBrush" : "CardBackgroundBrush");
-            card.SetResourceReference(Border.BorderBrushProperty, isSelected ? "AccentBorderBrush" : "CardBorderBrush");
+            card.Title.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Medium;
+            card.Subtitle.Text = !isSupported
+                ? "Unavailable"
+                : isSelected
+                    ? (effect == BarEffect.Default
+                        ? "Selected"
+                        : (!barEnabled ? "Selected (off)" : (styleReady ? "Active" : "Selected")))
+                    : "Supported";
+            card.Subtitle.SetResourceReference(TextBlock.ForegroundProperty, isSelected ? "AccentBrush" : "TextMutedBrush");
+        }
+    }
 
-            var inner = new StackPanel();
-            inner.Children.Add(new TextBlock
-            {
-                Text = effect.ToString(),
-                FontSize = 12.5,
-                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Medium
-            });
-            var sub = new TextBlock
-            {
-                Text = isSupported ? (isSelected ? "Active choice" : "Supported") : "Unsupported",
-                FontSize = 10.5
-            };
-            sub.SetResourceReference(TextBlock.ForegroundProperty, isSelected ? "AccentBrush" : "TextMutedBrush");
-            inner.Children.Add(sub);
-            card.Child = inner;
+    private void SelectBarEffect(BarEffect fx)
+    {
+        if (_desk.Modules is not { } modules) return;
+        if (!modules.SupportedEffects.Contains(fx)) return;
 
-            rb.Template = new ControlTemplate(typeof(RadioButton))
-            {
-                VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
-            };
-            rb.Content = card;
+        bool needsEnableOrRetry = fx != BarEffect.Default && (!modules.Options.Bar.Enabled || !modules.StyleReady);
+        if (modules.Options.Bar.Effect == fx && !needsEnableOrRetry)
+            return;
 
-            var fx = effect;
-            rb.Checked += (_, _) =>
-            {
-                if (_isUpdatingUi || !isSupported) return;
-                modules.Options.Bar.Effect = fx;
-                SaveModulesChanges();
-                RunUiUpdate(() => BuildBarEffectButtons(modules));
-                UpdateStyleStatusBanner(modules);
-            };
+        modules.Options.Bar.Effect = fx;
+        if (fx != BarEffect.Default)
+        {
+            modules.Options.Bar.Enabled = true;
+            RunUiUpdate(() => BarEnabledCheck.IsChecked = true);
+        }
 
-            BarEffectsPanel.Children.Add(rb);
+        SaveModulesChanges();
+        RunUiUpdate(() =>
+        {
+            UpdateBarEffectCards(modules);
+            UpdateBarAppearanceAvailability(modules);
+        });
+        UpdateStyleStatusBanner(modules);
+    }
+
+    private static bool TryNormalizeHexTint(string? raw, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        string trimmed = raw.Trim();
+        if (trimmed.Length != 7 || trimmed[0] != '#')
+            return false;
+
+        for (int i = 1; i < 7; i++)
+        {
+            if (!Uri.IsHexDigit(trimmed[i]))
+                return false;
+        }
+
+        normalized = trimmed.ToUpperInvariant();
+        return true;
+    }
+
+    private void SetTintValidationError(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            BarTintValidationText.Visibility = Visibility.Collapsed;
+            BarTintValidationText.Text = string.Empty;
+            BarTintBox.ClearValue(BorderBrushProperty);
+        }
+        else
+        {
+            BarTintValidationText.Text = message;
+            BarTintValidationText.Visibility = Visibility.Visible;
+            BarTintBox.SetResourceReference(BorderBrushProperty, "DangerBrush");
         }
     }
 
@@ -1040,7 +1219,7 @@ internal partial class SettingsWindow : Window
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(hex) && ColorConverter.ConvertFromString(hex.Trim()) is Color color)
+            if (TryNormalizeHexTint(hex, out var normalized) && ColorConverter.ConvertFromString(normalized) is Color color)
             {
                 var brush = new SolidColorBrush(color);
                 brush.Freeze();
@@ -1378,11 +1557,14 @@ internal partial class SettingsWindow : Window
             if (int.TryParse(OverlayMsBox.Text, out int overlayMs))
                 modules.Options.OverlayMs = Math.Clamp(overlayMs, 200, 10000);
 
-            if (!string.IsNullOrWhiteSpace(BarTintBox.Text))
-                modules.Options.Bar.Tint = BarTintBox.Text.Trim();
+            if (TryNormalizeHexTint(BarTintBox.Text, out var validTint))
+                modules.Options.Bar.Tint = validTint;
 
             if (int.TryParse(BarOpacityBox.Text, out int barOpacity))
                 modules.Options.Bar.Opacity = Math.Clamp(barOpacity, 0, 100);
+
+            if (int.TryParse(BarBlurRadiusBox.Text, out int barBlurRadius))
+                modules.Options.Bar.BlurRadius = Math.Clamp(barBlurRadius, 0, 90);
 
             foreach (var kv in _keyTextBoxes)
                 modules.Options.Keys[kv.Key] = kv.Value.Text.Trim();
@@ -1401,6 +1583,16 @@ internal partial class SettingsWindow : Window
         MouseKeysPanel.Visibility = NavMouseKeys.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         TaskbarPanel.Visibility = NavTaskbar.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticsPanel.Visibility = NavDiagnostics.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        if (NavTaskbar.IsChecked == true && _desk.Modules is { } taskbarModules)
+        {
+            RunUiUpdate(() =>
+            {
+                UpdateStyleStatusBanner(taskbarModules);
+                UpdateBarEffectCards(taskbarModules);
+                UpdateBarAppearanceAvailability(taskbarModules);
+            });
+        }
 
         if (NavDiagnostics.IsChecked == true)
             RefreshDiagnostics();
@@ -1691,25 +1883,60 @@ internal partial class SettingsWindow : Window
         if (_isUpdatingUi || _desk.Modules is not { } modules) return;
         modules.Options.Bar.Enabled = BarEnabledCheck.IsChecked == true;
         SaveModulesChanges();
+        RunUiUpdate(() =>
+        {
+            UpdateBarEffectCards(modules);
+            UpdateBarAppearanceAvailability(modules);
+        });
         UpdateStyleStatusBanner(modules);
+    }
+
+    private void RefreshBarStyleStatus_Click(object sender, RoutedEventArgs e)
+    {
+        if (_desk.Modules is not { } modules) return;
+        RunUiUpdate(() =>
+        {
+            UpdateStyleStatusBanner(modules);
+            UpdateBarEffectCards(modules);
+            UpdateBarAppearanceAvailability(modules);
+        });
     }
 
     private void BarTintPreset_Click(object sender, RoutedEventArgs e)
     {
         if (_desk.Modules is not { } modules || sender is not Button { Tag: string hex }) return;
-        RunUiUpdate(() => BarTintBox.Text = hex);
-        modules.Options.Bar.Tint = hex;
-        UpdateTintSwatch(hex);
+        if (!TryNormalizeHexTint(hex, out var normalized)) return;
+        RunUiUpdate(() => BarTintBox.Text = normalized);
+        SetTintValidationError(null);
+        modules.Options.Bar.Tint = normalized;
+        UpdateTintSwatch(normalized);
         SaveModulesChanges();
         UpdateStyleStatusBanner(modules);
+    }
+
+    private void BarTintBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isUpdatingUi || !IsInitialized) return;
+        if (TryNormalizeHexTint(BarTintBox.Text, out var normalized))
+        {
+            SetTintValidationError(null);
+            UpdateTintSwatch(normalized);
+        }
     }
 
     private void BarTintBox_Commit(object sender, RoutedEventArgs e)
     {
         if (_isUpdatingUi || _desk.Modules is not { } modules) return;
-        string tint = string.IsNullOrWhiteSpace(BarTintBox.Text) ? "#101010" : BarTintBox.Text.Trim();
-        modules.Options.Bar.Tint = tint;
-        UpdateTintSwatch(tint);
+        if (!TryNormalizeHexTint(BarTintBox.Text, out var normalized))
+        {
+            SetTintValidationError("Enter a 6-digit hex color in #RRGGBB format (e.g. #101010).");
+            return;
+        }
+
+        SetTintValidationError(null);
+        RunUiUpdate(() => BarTintBox.Text = normalized);
+        modules.Options.Bar.Tint = normalized;
+        UpdateTintSwatch(normalized);
         SaveModulesChanges();
         UpdateStyleStatusBanner(modules);
     }
@@ -1722,8 +1949,13 @@ internal partial class SettingsWindow : Window
         RunUiUpdate(() => BarOpacityBox.Text = val.ToString());
         if (Mouse.LeftButton != MouseButtonState.Pressed)
         {
+            _barSliderNeedsCommit = false;
             SaveModulesChanges();
             UpdateStyleStatusBanner(modules);
+        }
+        else
+        {
+            _barSliderNeedsCommit = true;
         }
     }
 
@@ -1739,9 +1971,80 @@ internal partial class SettingsWindow : Window
                 BarOpacitySlider.Value = val;
                 BarOpacityBox.Text = val.ToString();
             });
+            _barSliderNeedsCommit = false;
             SaveModulesChanges();
             UpdateStyleStatusBanner(modules);
         }
+        else
+        {
+            int current = Math.Clamp(modules.Options.Bar.Opacity, 0, 100);
+            RunUiUpdate(() => BarOpacityBox.Text = current.ToString());
+        }
+    }
+
+    private void BarBlurRadiusSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isUpdatingUi || !IsInitialized || BarBlurRadiusBox is null || _desk.Modules is not { } modules) return;
+        int val = Math.Clamp((int)Math.Round(e.NewValue), 0, 90);
+        modules.Options.Bar.BlurRadius = val;
+        RunUiUpdate(() => BarBlurRadiusBox.Text = val.ToString());
+        if (Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            _barSliderNeedsCommit = false;
+            SaveModulesChanges();
+            UpdateStyleStatusBanner(modules);
+        }
+        else
+        {
+            _barSliderNeedsCommit = true;
+        }
+    }
+
+    private void BarBlurRadiusBox_Commit(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
+        if (int.TryParse(BarBlurRadiusBox.Text, out int val))
+        {
+            val = Math.Clamp(val, 0, 90);
+            modules.Options.Bar.BlurRadius = val;
+            RunUiUpdate(() =>
+            {
+                BarBlurRadiusSlider.Value = val;
+                BarBlurRadiusBox.Text = val.ToString();
+            });
+            _barSliderNeedsCommit = false;
+            SaveModulesChanges();
+            UpdateStyleStatusBanner(modules);
+        }
+        else
+        {
+            int current = Math.Clamp(modules.Options.Bar.BlurRadius, 0, 90);
+            RunUiUpdate(() => BarBlurRadiusBox.Text = current.ToString());
+        }
+    }
+
+    private void BarSliderDrag_Commit(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi || _desk.Modules is not { } modules) return;
+
+        int opacity = Math.Clamp((int)Math.Round(BarOpacitySlider.Value), 0, 100);
+        int blurRadius = Math.Clamp((int)Math.Round(BarBlurRadiusSlider.Value), 0, 90);
+        bool changed = _barSliderNeedsCommit
+            || modules.Options.Bar.Opacity != opacity
+            || modules.Options.Bar.BlurRadius != blurRadius;
+
+        modules.Options.Bar.Opacity = opacity;
+        modules.Options.Bar.BlurRadius = blurRadius;
+        RunUiUpdate(() =>
+        {
+            BarOpacityBox.Text = opacity.ToString();
+            BarBlurRadiusBox.Text = blurRadius.ToString();
+        });
+
+        if (!changed) return;
+        _barSliderNeedsCommit = false;
+        SaveModulesChanges();
+        UpdateStyleStatusBanner(modules);
     }
 
     private void BarThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1767,7 +2070,9 @@ internal partial class SettingsWindow : Window
             SetSaveError($"Failed to reset taskbar style: {ex.Message}");
             return;
         }
+        _barSliderNeedsCommit = false;
         RunUiUpdate(LoadTaskbarTab);
+        SetSaveStatusInfo("Taskbar style reset to stock");
     }
 
     #endregion

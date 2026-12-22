@@ -1,8 +1,35 @@
 using DeskControl;
 using Xunit.Abstractions;
+using System.Text.Json;
 
 public sealed class StyleTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(BarEffect.Transparent, "clear", "#00000000")]
+    [InlineData(BarEffect.Translucent, "clear", "#22446680")]
+    [InlineData(BarEffect.Solid, "opaque", "#224466FF")]
+    [InlineData(BarEffect.Blur, "blur", "#22446680")]
+    public void MapsEffectsToPortableSettings(BarEffect effect, string accent, string color)
+    {
+        var options = new BarOptions { Enabled = true, Effect = effect, Tint = "#224466", Opacity = 50, BlurRadius = 200 };
+        using var doc = JsonDocument.Parse(PortableStyle.Configuration(options));
+        var appearance = doc.RootElement.GetProperty("desktop_appearance");
+        Assert.Equal(accent, appearance.GetProperty("accent").GetString());
+        Assert.Equal(color, appearance.GetProperty("color").GetString());
+        Assert.Equal(90, appearance.GetProperty("blur_radius").GetInt32());
+        Assert.True(doc.RootElement.GetProperty("hide_tray").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("disable_saving").GetBoolean());
+        Assert.False(doc.RootElement.GetProperty("copy_dlls").GetBoolean());
+    }
+
+    [Fact]
+    public void RejectsInvalidTintAndUnknownEffect()
+    {
+        Assert.Throws<ArgumentException>(() => PortableStyle.Configuration(new() { Effect = BarEffect.Solid, Tint = "#XYZXYZ" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PortableStyle.Configuration(new() { Effect = (BarEffect)777 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PortableStyle.Configuration(new() { Effect = BarEffect.Acrylic }));
+    }
+
     [Fact]
     public void UnsupportedRequestsNeverReportSuccessOrMutatePreferences()
     {
@@ -73,6 +100,6 @@ public sealed class StyleTests(ITestOutputHelper output)
         output.WriteLine(status);
         Assert.Contains("taskbar", status);
         Assert.Contains("Transparency effects", status);
-        Assert.Equal(BarEffect.Default, Assert.Single(service.Supported));
+        Assert.Contains(BarEffect.Default, service.Supported);
     }
 }

@@ -28,6 +28,7 @@ public sealed class BarOptions
     public BarEffect Effect { get; set; }
     public string Tint { get; set; } = "#101010";
     public int Opacity { get; set; } = 60;
+    public int BlurRadius { get; set; } = 18;
     public string Theme { get; set; } = "System";
 }
 public sealed class ModuleOptions
@@ -50,6 +51,7 @@ public interface IModules
     IReadOnlyList<MonitorView> Monitors { get; }
     IReadOnlyList<BarEffect> SupportedEffects { get; }
     string StyleStatus { get; }
+    bool StyleReady { get; }
     string Status { get; }
     string CursorDisplay { get; }
     event Action? Changed;
@@ -90,6 +92,8 @@ internal interface IWindowPlatform : IDisposable
 }
 internal interface IBarService : IDisposable
 {
+    bool Ready { get; }
+    bool Starting { get; }
     IReadOnlyList<BarEffect> Supported { get; }
     string Status { get; }
     void Apply(BarOptions options);

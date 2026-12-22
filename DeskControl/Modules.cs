@@ -26,6 +26,9 @@ internal sealed class Modules : IModules, IDisposable
         (engine==null ? "DeskSpaces is off" : $"DeskSpaces on · {Monitors.Count} displays") : warning;
     public IReadOnlyList<MonitorView> Monitors=>engine?.Views ?? [];
     public IReadOnlyList<BarEffect> SupportedEffects=>bar.Supported;
+    public bool StyleReady=>bar.Ready;
+    private readonly DispatcherTimer styleCheck=new(){Interval=TimeSpan.FromMilliseconds(500)};
+    private int styleChecks;
     public string StyleStatus
     {
         get { try {return bar.Status;} catch {return "Windows taskbar appearance unavailable.";} }
@@ -53,6 +56,12 @@ internal sealed class Modules : IModules, IDisposable
         }
         foreach(var pair in SpaceInputs.Defaults()) Options.Keys.TryAdd(pair.Key,pair.Value);
         delay.Tick+=(_,_)=>{delay.Stop();Refresh();};
+        styleCheck.Tick+=(_,_)=>
+        {
+            if (bar.Starting && ++styleChecks<12) return;
+            styleCheck.Stop();
+            Guard(()=>{});
+        };
     }
 
     private void Persist()
@@ -103,8 +112,13 @@ internal sealed class Modules : IModules, IDisposable
         CoreChanged?.Invoke(Options.CoreEnabled);
         try
         {
-            if(!bar.Supported.Contains(Options.Bar.Effect)) Options.Bar.Effect=BarEffect.Default;
             if(Options.Bar.Enabled) bar.Apply(Options.Bar); else bar.Reset();
+            if(bar.Starting)
+            {
+                styleChecks=0;
+                styleCheck.Start();
+            }
+            else styleCheck.Stop();
         }
         catch(Exception e) { alert("DeskStyle · "+e.Message); }
         if(!Options.SpacesEnabled)
@@ -266,6 +280,7 @@ internal sealed class Modules : IModules, IDisposable
     {
         if(disposed) return;
         disposed=true;
+        styleCheck.Stop();
         try { StopSpaces(); } catch(Exception e) { System.Diagnostics.Debug.WriteLine(e); }
         try { bar.Dispose(); } catch(Exception e) { System.Diagnostics.Debug.WriteLine(e); }
     }
