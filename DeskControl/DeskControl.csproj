@@ -8,11 +8,10 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
-    <Version>0.1.0</Version>
+    <ApplicationIcon>DeskControl.ico</ApplicationIcon>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 </Project>
-
-

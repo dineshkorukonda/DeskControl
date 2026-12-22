@@ -17,6 +17,7 @@ internal static class Program
         bool exit = args.Contains("--exit");
         if (!first)
         {
+            if (!exit && args.Contains("--tray")) return 0;
             if (EventWaitHandle.TryOpenExisting(prefix + (exit ? "Exit" : "Open"), out var signal))
                 using (signal) signal.Set();
             return 0;
@@ -45,7 +46,7 @@ internal static class Program
             {
                 shortcuts.Apply();
                 desk.Refresh();
-                if (args.Contains("--open")) tray.Open();
+                if (!args.Contains("--tray")) tray.Open();
             };
             app.SessionEnding += (_,_) => tray.Dispose();
             try { return app.Run(); }
@@ -96,7 +97,7 @@ internal sealed class Shortcuts : IDisposable
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            if (desk.Config.Startup) key.SetValue("DeskControl", $"\"{Environment.ProcessPath}\"");
+            if (desk.Config.Startup) key.SetValue("DeskControl", $"\"{Environment.ProcessPath}\" --tray");
             else key.DeleteValue("DeskControl",false);
         }
         catch (Exception e) { alert("Startup setting unavailable. " + e.Message); }

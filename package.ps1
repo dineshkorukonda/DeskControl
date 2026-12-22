@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string] $Version = "0.1.0")
+param([string] $Version = "0.2.0")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected a numeric release version" }
@@ -25,5 +25,3 @@ Move-Item -LiteralPath "$archive.tmp" -Destination $archive -Force
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 "$hash  $(Split-Path -Leaf $archive)" | Set-Content -Encoding ascii "$archive.sha256"
 Write-Output $archive
-
-
