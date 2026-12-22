@@ -18,6 +18,7 @@ internal partial class FlyoutWindow : Window
     private readonly Action<string?, bool> _openLargerCamera;
     private readonly Action<string> _notify;
     private readonly Action _exit;
+    private readonly Action? _onWillStartCamera;
 
     private readonly DispatcherTimer _micTimer;
     private readonly DispatcherTimer _toastTimer;
@@ -26,10 +27,14 @@ internal partial class FlyoutWindow : Window
     private bool _isUpdatingUi;
     private bool _isDraggingOutput;
     private bool _isDraggingInput;
+    private bool _showUnavailableOutputs;
+    private bool _showUnavailableInputs;
     private bool _isMicTesting;
+    private string? _testingMicId;
     private bool _isCameraExpanded;
     private bool _isCameraStarting;
     private bool _isCameraStreaming;
+    private string? _activeCameraId;
     private int _cameraSessionToken;
     private BitmapSource? _pendingFrame;
     private int _frameDispatchQueued;
@@ -45,13 +50,15 @@ internal partial class FlyoutWindow : Window
         Action openSettings,
         Action<string?, bool> openLargerCamera,
         Action<string> notify,
-        Action exit)
+        Action exit,
+        Action? onWillStartCamera = null)
     {
         _desk = desk;
         _openSettings = openSettings;
         _openLargerCamera = openLargerCamera;
         _notify = notify;
         _exit = exit;
+        _onWillStartCamera = onWillStartCamera;
 
         _isUpdatingUi = true;
         ThemeManager.EnsureStylesLoaded(Resources);
@@ -142,12 +149,15 @@ internal partial class FlyoutWindow : Window
         _toastTimer.Start();
     }
 
-    public void StopCameraImmediate()
+    public void StopCameraImmediate() => StopCameraImmediate(syncSelector: true);
+
+    private void StopCameraImmediate(bool syncSelector)
     {
         unchecked { _cameraSessionToken++; }
         bool wasActive = _isCameraStreaming || _isCameraStarting;
         _isCameraStreaming = false;
         _isCameraStarting = false;
+        _activeCameraId = null;
         Interlocked.Exchange(ref _pendingFrame, null);
         CameraPreviewImage.Source = null;
 
@@ -163,6 +173,8 @@ internal partial class FlyoutWindow : Window
             }
         }
 
+        if (syncSelector)
+            SyncIdleCameraSelection();
         UpdateCameraOverlay();
     }
 
@@ -170,6 +182,7 @@ internal partial class FlyoutWindow : Window
     {
         bool wasTesting = _isMicTesting;
         _isMicTesting = false;
+        _testingMicId = null;
         if (_micTimer.IsEnabled)
             _micTimer.Stop();
 
@@ -319,12 +332,14 @@ internal partial class FlyoutWindow : Window
                 content.Children.Add(dot);
             }
 
-            content.Children.Add(new TextBlock
+            var textBlock = new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(profile.Name) ? "Unnamed" : profile.Name,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium,
                 FontSize = 12
-            });
+            };
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+            content.Children.Add(textBlock);
 
             if (!string.IsNullOrWhiteSpace(profile.Shortcut))
             {
@@ -381,21 +396,25 @@ internal partial class FlyoutWindow : Window
         }
 
         OutputEndpointsStack.Children.Clear();
-        if (outputs.Count == 0)
-        {
-            OutputEndpointsStack.Children.Add(BuildEmptyHint("No audio output endpoints found."));
-        }
-        else
-        {
-            foreach (var ep in outputs)
-                OutputEndpointsStack.Children.Add(BuildEndpointRow(ep));
-        }
+        BuildEndpointGroup(
+            OutputEndpointsStack,
+            outputs,
+            emptyMessage: "No active output devices.",
+            showUnavailable: _showUnavailableOutputs,
+            toggleUnavailable: () =>
+            {
+                _showUnavailableOutputs = !_showUnavailableOutputs;
+                BuildAudio();
+            });
 
         var inputs = UiHelpers.OrderedEndpoints(_desk, input: true);
         var activeInput = inputs.FirstOrDefault(e => e.Default) ?? inputs.FirstOrDefault(e => e.Available);
 
         InputControlRow.IsEnabled = activeInput is not null;
         MicTestButton.IsEnabled = activeInput is not null && activeInput.Available;
+        if (_isMicTesting && (activeInput is null || !activeInput.Available || !string.Equals(activeInput.Id, _testingMicId, StringComparison.OrdinalIgnoreCase)))
+            StopMicMeterImmediate();
+
         if (activeInput is not null)
         {
             InputMuteIcon.Data = activeInput.Muted ? UiHelpers.Icons.MicMuted : UiHelpers.Icons.Mic;
@@ -413,14 +432,74 @@ internal partial class FlyoutWindow : Window
         }
 
         InputEndpointsStack.Children.Clear();
-        if (inputs.Count == 0)
-        {
-            InputEndpointsStack.Children.Add(BuildEmptyHint("No microphone inputs found."));
-        }
+        BuildEndpointGroup(
+            InputEndpointsStack,
+            inputs,
+            emptyMessage: "No active microphone inputs.",
+            showUnavailable: _showUnavailableInputs,
+            toggleUnavailable: () =>
+            {
+                _showUnavailableInputs = !_showUnavailableInputs;
+                BuildAudio();
+            });
+    }
+
+    private void BuildEndpointGroup(
+        StackPanel host,
+        IReadOnlyList<Endpoint> endpoints,
+        string emptyMessage,
+        bool showUnavailable,
+        Action toggleUnavailable)
+    {
+        var available = endpoints.Where(e => e.Available).ToList();
+        var unavailable = endpoints.Where(e => !e.Available).ToList();
+
+        if (available.Count == 0)
+            host.Children.Add(BuildEmptyHint(emptyMessage));
         else
         {
-            foreach (var ep in inputs)
-                InputEndpointsStack.Children.Add(BuildEndpointRow(ep));
+            foreach (var ep in available)
+                host.Children.Add(BuildEndpointRow(ep));
+        }
+
+        if (unavailable.Count == 0)
+            return;
+
+        var toggleBtn = new Button
+        {
+            Style = (Style)Resources["FluentGhostButtonStyle"],
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(4, 3, 4, 3),
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        var labelStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var chev = new Path
+        {
+            Width = 9,
+            Height = 9,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.8,
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Data = showUnavailable ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown
+        };
+        chev.SetResourceReference(Shape.StrokeProperty, "TextMutedBrush");
+        var lbl = new TextBlock
+        {
+            Text = showUnavailable ? $"Hide unavailable ({unavailable.Count})" : $"Show unavailable ({unavailable.Count})",
+            FontSize = 11
+        };
+        lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        labelStack.Children.Add(chev);
+        labelStack.Children.Add(lbl);
+        toggleBtn.Content = labelStack;
+        toggleBtn.Click += (_, _) => toggleUnavailable();
+        host.Children.Add(toggleBtn);
+
+        if (showUnavailable)
+        {
+            foreach (var ep in unavailable)
+                host.Children.Add(BuildEndpointRow(ep));
         }
     }
 
@@ -491,14 +570,16 @@ internal partial class FlyoutWindow : Window
 
         // Name + optional Pin/State
         var namePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        namePanel.Children.Add(new TextBlock
+        var nameText = new TextBlock
         {
             Text = displayName,
             FontSize = 12,
             FontWeight = isDefault ? FontWeights.SemiBold : FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 225
-        });
+        };
+        nameText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        namePanel.Children.Add(nameText);
         if (pinned)
         {
             var pinTag = new TextBlock
@@ -585,26 +666,55 @@ internal partial class FlyoutWindow : Window
             .Select(c => new CameraChoice(c.Id, c.External ? $"{_desk.Name(c.Id, c.Name)} (External)" : _desk.Name(c.Id, c.Name)))
             .ToList();
 
-        var prevId = (CameraSelector.SelectedItem as CameraChoice)?.Id;
         CameraSelector.ItemsSource = choices;
         CameraSelector.DisplayMemberPath = nameof(CameraChoice.Label);
 
-        var preferred = UiHelpers.ResolvePreferredCamera(_desk);
-        CameraChoice? selected = null;
-        if (!string.IsNullOrWhiteSpace(prevId))
-            selected = choices.FirstOrDefault(c => string.Equals(c.Id, prevId, StringComparison.OrdinalIgnoreCase));
-        selected ??= preferred is not null
-            ? choices.FirstOrDefault(c => string.Equals(c.Id, preferred.Id, StringComparison.OrdinalIgnoreCase))
-            : null;
-        selected ??= choices.FirstOrDefault();
-
-        CameraSelector.SelectedItem = selected;
-        CameraHeaderSubtitle.Text = selected is not null ? selected.Label : "No camera";
+        SyncIdleCameraSelection(choices);
 
         CameraMirrorToggle.IsChecked = _desk.Config.Mirror;
         CameraMirrorTransform.ScaleX = _desk.Config.Mirror ? -1 : 1;
 
         UpdateCameraOverlay();
+    }
+
+    private void SyncIdleCameraSelection(IReadOnlyList<CameraChoice>? existingChoices = null)
+    {
+        var choices = existingChoices ?? (CameraSelector.ItemsSource as IReadOnlyList<CameraChoice>);
+        if (choices is null || choices.Count == 0)
+        {
+            CameraHeaderSubtitle.Text = "No camera";
+            return;
+        }
+
+        CameraChoice? selected = null;
+        if ((_isCameraStreaming || _isCameraStarting) && !string.IsNullOrWhiteSpace(_activeCameraId))
+        {
+            selected = choices.FirstOrDefault(c => string.Equals(c.Id, _activeCameraId, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(_desk.Config.CameraId))
+                selected = choices.FirstOrDefault(c => string.Equals(c.Id, _desk.Config.CameraId, StringComparison.OrdinalIgnoreCase));
+            if (selected is null)
+            {
+                var preferred = UiHelpers.ResolvePreferredCamera(_desk);
+                if (preferred is not null)
+                    selected = choices.FirstOrDefault(c => string.Equals(c.Id, preferred.Id, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        selected ??= choices[0];
+
+        bool prevUpdating = _isUpdatingUi;
+        _isUpdatingUi = true;
+        try
+        {
+            CameraSelector.SelectedItem = selected;
+            CameraHeaderSubtitle.Text = selected.Label;
+        }
+        finally
+        {
+            _isUpdatingUi = prevUpdating;
+        }
     }
 
     private void UpdateCameraOverlay(string? errorTitle = null, string? errorHint = null)
@@ -639,9 +749,11 @@ internal partial class FlyoutWindow : Window
             return;
         }
 
-        StopCameraImmediate();
+        _onWillStartCamera?.Invoke();
+        StopCameraImmediate(syncSelector: false);
         int token = unchecked(++_cameraSessionToken);
         _isCameraStarting = true;
+        _activeCameraId = choice.Id;
         UpdateCameraOverlay("Starting camera...", choice.Label);
 
         try
@@ -649,10 +761,7 @@ internal partial class FlyoutWindow : Window
             await _desk.StartAsync(choice.Id, frame => OnCameraFrameReceived(frame, token));
 
             if (token != _cameraSessionToken)
-            {
-                try { _desk.Stop(); } catch { }
                 return;
-            }
 
             _isCameraStarting = false;
             _isCameraStreaming = true;
@@ -663,6 +772,7 @@ internal partial class FlyoutWindow : Window
             if (token != _cameraSessionToken) return;
             _isCameraStarting = false;
             _isCameraStreaming = false;
+            _activeCameraId = null;
             CameraPreviewImage.Source = null;
             try { _desk.Stop(); } catch { }
             UpdateCameraOverlay("Camera start failed", ex.Message);
@@ -774,14 +884,16 @@ internal partial class FlyoutWindow : Window
 
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock
+        var titleText = new TextBlock
         {
             Text = displayName,
             FontSize = 12,
             FontWeight = FontWeights.Medium,
             MaxWidth = 185,
             TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        };
+        titleText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        titleRow.Children.Add(titleText);
         if (pinned)
         {
             var pinLbl = new TextBlock
@@ -1065,6 +1177,7 @@ internal partial class FlyoutWindow : Window
         var ep = ActiveInput();
         if (ep is null || !ep.Available) return;
 
+        _testingMicId = ep.Id;
         _isMicTesting = true;
         MicTestButton.Content = "Stop Test";
         MicMeterPanel.Visibility = Visibility.Visible;
@@ -1073,14 +1186,14 @@ internal partial class FlyoutWindow : Window
 
     private void MicTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isMicTesting || !IsVisible)
+        if (!_isMicTesting || !IsVisible || string.IsNullOrWhiteSpace(_testingMicId))
         {
             StopMicMeterImmediate();
             return;
         }
 
-        var ep = ActiveInput();
-        if (ep is null || !ep.Available)
+        var bound = _desk.Audio.FirstOrDefault(x => x.Input && string.Equals(x.Id, _testingMicId, StringComparison.OrdinalIgnoreCase));
+        if (bound is null || !bound.Available || !bound.Default)
         {
             StopMicMeterImmediate();
             return;
@@ -1089,11 +1202,12 @@ internal partial class FlyoutWindow : Window
         float peak;
         try
         {
-            peak = Math.Clamp(_desk.Peak(ep.Id), 0f, 1f);
+            peak = Math.Clamp(_desk.Peak(_testingMicId), 0f, 1f);
         }
-        catch
+        catch (Exception ex)
         {
             StopMicMeterImmediate();
+            ShowToast($"Microphone capture error: {ex.Message}");
             return;
         }
         double trackWidth = (MicMeterFill.Parent as FrameworkElement)?.ActualWidth ?? 260;

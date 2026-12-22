@@ -31,6 +31,7 @@ public sealed class Shell : IDisposable
 
         _desk.Changed += OnDeskChanged;
         _desk.Message += OnDeskMessage;
+        _desk.MediaStopped += OnMediaStopped;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         if (_dispatcher.CheckAccess())
@@ -41,19 +42,23 @@ public sealed class Shell : IDisposable
 
     private void InitializeUi()
     {
-        _flyout = new FlyoutWindow(
+        _tray = new TrayController(
+            _desk,
+            () => _flyout,
+            Open,
+            OpenSettingsWindow,
+            _exit);
+    }
+
+    private FlyoutWindow EnsureFlyout()
+    {
+        return _flyout ??= new FlyoutWindow(
             _desk,
             OpenSettingsWindow,
             OpenLargerCameraWindow,
             Notify,
-            _exit);
-
-        _tray = new TrayController(
-            _desk,
-            _flyout,
-            Open,
-            OpenSettingsWindow,
-            _exit);
+            _exit,
+            onWillStartCamera: () => _cameraWindow?.StopPreviewImmediate());
     }
 
     public void Open()
@@ -62,7 +67,7 @@ public sealed class Shell : IDisposable
 
         if (_dispatcher.CheckAccess())
         {
-            _flyout?.OpenFlyout();
+            EnsureFlyout().OpenFlyout();
         }
         else
         {
@@ -121,8 +126,10 @@ public sealed class Shell : IDisposable
             _desk,
             onConfigSaved: () =>
             {
-                _flyout?.RefreshAll();
-                _cameraWindow?.RefreshCameras();
+                if (_flyout is { IsVisible: true })
+                    _flyout.RefreshAll();
+                if (_cameraWindow is { IsLoaded: true })
+                    _cameraWindow.RefreshCameras();
             },
             onThemeChanged: ApplyThemeAll,
             notify: Notify);
@@ -184,10 +191,34 @@ public sealed class Shell : IDisposable
     private void RefreshAllWindows()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        _flyout?.RefreshAll();
-        _cameraWindow?.RefreshCameras();
+        if (_flyout is { IsVisible: true })
+            _flyout.RefreshAll();
+        if (_cameraWindow is { IsLoaded: true, IsVisible: true })
+            _cameraWindow.RefreshCameras();
         if (_settingsWindow is { IsLoaded: true })
             _settingsWindow.RefreshLiveHardwareLists();
+    }
+
+    private void OnMediaStopped()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_dispatcher.CheckAccess())
+        {
+            StopAllMediaUi();
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(StopAllMediaUi);
+        }
+    }
+
+    private void StopAllMediaUi()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _flyout?.StopMicMeterImmediate();
+        _flyout?.StopCameraImmediate();
+        _cameraWindow?.StopPreviewImmediate();
     }
 
     private void OnDeskMessage(string message)
@@ -217,6 +248,7 @@ public sealed class Shell : IDisposable
 
         _desk.Changed -= OnDeskChanged;
         _desk.Message -= OnDeskMessage;
+        _desk.MediaStopped -= OnMediaStopped;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
 
         if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)

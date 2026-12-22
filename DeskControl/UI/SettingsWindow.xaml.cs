@@ -165,10 +165,7 @@ internal partial class SettingsWindow : Window
         RemoveProfileButton.IsEnabled = profiles.Count > 1;
     }
 
-    private static bool IsDefaultAutoProfile(Profile p) =>
-        string.Equals(p.Name.Trim(), "Work", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(p.Name.Trim(), "Meeting", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(p.Name.Trim(), "Laptop", StringComparison.OrdinalIgnoreCase);
+    private static bool IsDefaultAutoProfile(Profile p) => p.Preset >= 0;
 
     private void LoadSelectedProfileEditor()
     {
@@ -336,13 +333,15 @@ internal partial class SettingsWindow : Window
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var titleStack = new StackPanel();
-        titleStack.Children.Add(new TextBlock
+        var titleText = new TextBlock
         {
             Text = entry.OriginalName,
             FontWeight = FontWeights.SemiBold,
             FontSize = 12.5,
             TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        };
+        titleText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        titleStack.Children.Add(titleText);
         var meta = new TextBlock
         {
             Text = $"{entry.Kind}  •  {entry.Id}",
@@ -476,9 +475,18 @@ internal partial class SettingsWindow : Window
 
     private void SaveChanges()
     {
-        _desk.Save();
+        bool saved = _desk.Save();
         _onConfigSaved();
-        SaveStatusText.Text = $"Saved at {DateTime.Now:HH:mm:ss}";
+        if (saved)
+        {
+            SaveStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            SaveStatusText.Text = $"Saved at {DateTime.Now:HH:mm:ss}";
+        }
+        else
+        {
+            SaveStatusText.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+            SaveStatusText.Text = "Failed to save settings";
+        }
     }
 
     private void CommitPendingTextFields()
@@ -855,8 +863,16 @@ internal partial class SettingsWindow : Window
     private void Done_Click(object sender, RoutedEventArgs e)
     {
         CommitPendingTextFields();
-        SaveChanges();
-        Close();
+        if (_desk.Save())
+        {
+            _onConfigSaved();
+            Close();
+        }
+        else
+        {
+            SaveStatusText.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+            SaveStatusText.Text = "Failed to save settings";
+        }
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)

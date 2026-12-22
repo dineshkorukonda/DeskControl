@@ -8,6 +8,7 @@
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         ResizeMode="NoResize"
         ShowInTaskbar="False">
     <Border x:Name="RootShell"
@@ -16,6 +17,7 @@
             BorderBrush="{DynamicResource ShellOuterBorderBrush}"
             BorderThickness="1"
             CornerRadius="12"
+            TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
             SnapsToDevicePixels="True"
             RenderTransformOrigin="0.5,1">
         <Border.RenderTransform>
@@ -164,14 +166,7 @@
                             Padding="11,9"
                             Margin="0,0,0,10">
                         <StackPanel>
-                            <Grid Margin="0,0,0,7">
-                                <TextBlock Text="Profiles" Style="{StaticResource SectionLabelStyle}"/>
-                                <TextBlock x:Name="ProfileHintText"
-                                           HorizontalAlignment="Right"
-                                           Style="{StaticResource MutedTextStyle}"
-                                           FontSize="10.5"
-                                           Text="One-click workspace"/>
-                            </Grid>
+                            <TextBlock Text="Profiles" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,7"/>
                             <WrapPanel x:Name="ProfilesPanel"/>
                         </StackPanel>
                     </Border>
@@ -231,6 +226,7 @@
                                            VerticalAlignment="Center"
                                            FontSize="12"
                                            FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
                                            Text="—"/>
                             </Grid>
 
@@ -295,6 +291,7 @@
                                            VerticalAlignment="Center"
                                            FontSize="12"
                                            FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
                                            Text="—"/>
                             </Grid>
 

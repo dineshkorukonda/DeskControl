@@ -11,7 +11,7 @@ namespace DeskControl.UI;
 internal sealed class TrayController : IDisposable
 {
     private readonly IDesk _desk;
-    private readonly FlyoutWindow _flyout;
+    private readonly Func<FlyoutWindow?> _getFlyout;
     private readonly Action _openFlyout;
     private readonly Action _openSettings;
     private readonly Action _exit;
@@ -24,13 +24,13 @@ internal sealed class TrayController : IDisposable
 
     public TrayController(
         IDesk desk,
-        FlyoutWindow flyout,
+        Func<FlyoutWindow?> getFlyout,
         Action openFlyout,
         Action openSettings,
         Action exit)
     {
         _desk = desk;
-        _flyout = flyout;
+        _getFlyout = getFlyout;
         _openFlyout = openFlyout;
         _openSettings = openSettings;
         _exit = exit;
@@ -77,9 +77,10 @@ internal sealed class TrayController : IDisposable
 
         if (e.Button == WinForms.MouseButtons.Left)
         {
-            if (_flyout.IsVisible || (DateTime.UtcNow - _flyout.LastDeactivatedUtc).TotalMilliseconds < 250)
+            var flyout = _getFlyout();
+            if (flyout is not null && (flyout.IsVisible || (DateTime.UtcNow - flyout.LastDeactivatedUtc).TotalMilliseconds < 250))
             {
-                _flyout.Dismiss();
+                flyout.Dismiss();
             }
             else
             {
@@ -147,7 +148,7 @@ internal sealed class TrayController : IDisposable
         var settingsItem = new MenuItem { Header = "Settings...", Style = itemStyle };
         settingsItem.Click += (_, _) =>
         {
-            _flyout.Dismiss();
+            _getFlyout()?.Dismiss();
             _openSettings();
         };
         menu.Items.Add(settingsItem);
@@ -161,7 +162,7 @@ internal sealed class TrayController : IDisposable
         var exitItem = new MenuItem { Header = "Exit", Style = itemStyle };
         exitItem.Click += (_, _) =>
         {
-            _flyout.Dismiss();
+            _getFlyout()?.Dismiss();
             _exit();
         };
         menu.Items.Add(exitItem);

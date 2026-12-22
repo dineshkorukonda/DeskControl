@@ -16,6 +16,7 @@ internal partial class CameraPreviewWindow : Window
     private bool _isUpdatingUi;
     private bool _isStreaming;
     private bool _isStarting;
+    private string? _activeCameraId;
     private int _sessionToken;
     private BitmapSource? _pendingFrame;
     private int _frameDispatchQueued;
@@ -65,22 +66,10 @@ internal partial class CameraPreviewWindow : Window
                     c.External ? $"{_desk.Name(c.Id, c.Name)} (External)" : _desk.Name(c.Id, c.Name)))
                 .ToList();
 
-            var prevId = (CameraSelector.SelectedItem as CameraOption)?.Id ?? _desk.Config.CameraId;
             CameraSelector.ItemsSource = options;
             CameraSelector.DisplayMemberPath = nameof(CameraOption.Label);
 
-            if (options.Count > 0)
-            {
-                var match = !string.IsNullOrWhiteSpace(prevId)
-                    ? options.FirstOrDefault(o => string.Equals(o.Id, prevId, StringComparison.OrdinalIgnoreCase))
-                    : null;
-                match ??= options.FirstOrDefault(o => string.Equals(o.Id, UiHelpers.ResolvePreferredCamera(_desk)?.Id, StringComparison.OrdinalIgnoreCase));
-                CameraSelector.SelectedItem = match ?? options[0];
-            }
-            else
-            {
-                CameraSelector.SelectedItem = null;
-            }
+            SyncIdleCameraSelection(options);
 
             MirrorToggle.IsChecked = _desk.Config.Mirror;
             MirrorTransform.ScaleX = _desk.Config.Mirror ? -1 : 1;
@@ -92,12 +81,51 @@ internal partial class CameraPreviewWindow : Window
         }
     }
 
-    public void StopPreviewImmediate()
+    private void SyncIdleCameraSelection(IReadOnlyList<CameraOption>? existingOptions = null)
+    {
+        var options = existingOptions ?? (CameraSelector.ItemsSource as IReadOnlyList<CameraOption>);
+        if (options is null || options.Count == 0)
+        {
+            bool prevEmpty = _isUpdatingUi;
+            _isUpdatingUi = true;
+            CameraSelector.SelectedItem = null;
+            _isUpdatingUi = prevEmpty;
+            return;
+        }
+
+        CameraOption? match = null;
+        if ((_isStreaming || _isStarting) && !string.IsNullOrWhiteSpace(_activeCameraId))
+        {
+            match = options.FirstOrDefault(o => string.Equals(o.Id, _activeCameraId, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(_desk.Config.CameraId))
+                match = options.FirstOrDefault(o => string.Equals(o.Id, _desk.Config.CameraId, StringComparison.OrdinalIgnoreCase));
+            match ??= options.FirstOrDefault(o => string.Equals(o.Id, UiHelpers.ResolvePreferredCamera(_desk)?.Id, StringComparison.OrdinalIgnoreCase));
+        }
+
+        bool prev = _isUpdatingUi;
+        _isUpdatingUi = true;
+        try
+        {
+            CameraSelector.SelectedItem = match ?? options[0];
+        }
+        finally
+        {
+            _isUpdatingUi = prev;
+        }
+    }
+
+    public void StopPreviewImmediate() => StopPreviewImmediate(syncSelector: true);
+
+    private void StopPreviewImmediate(bool syncSelector)
     {
         unchecked { _sessionToken++; }
         bool wasActive = _isStreaming || _isStarting;
         _isStreaming = false;
         _isStarting = false;
+        _activeCameraId = null;
         Interlocked.Exchange(ref _pendingFrame, null);
         PreviewImage.Source = null;
         if (wasActive)
@@ -111,6 +139,8 @@ internal partial class CameraPreviewWindow : Window
                 // Ignore stop errors during teardown.
             }
         }
+        if (syncSelector)
+            SyncIdleCameraSelection();
         UpdateOverlayState();
     }
 
@@ -141,10 +171,11 @@ internal partial class CameraPreviewWindow : Window
         }
 
         _onWillStartCamera();
-        StopPreviewImmediate();
+        StopPreviewImmediate(syncSelector: false);
 
         int token = unchecked(++_sessionToken);
         _isStarting = true;
+        _activeCameraId = selected.Id;
         UpdateOverlayState("Starting camera...", $"Connecting to {selected.Label}");
         StatusText.Text = $"Starting {selected.Label}...";
 
@@ -153,10 +184,7 @@ internal partial class CameraPreviewWindow : Window
             await _desk.StartAsync(selected.Id, frame => OnFrameReceived(frame, token));
 
             if (token != _sessionToken)
-            {
-                try { _desk.Stop(); } catch { }
                 return;
-            }
 
             _isStarting = false;
             _isStreaming = true;
@@ -168,6 +196,7 @@ internal partial class CameraPreviewWindow : Window
             if (token != _sessionToken) return;
             _isStarting = false;
             _isStreaming = false;
+            _activeCameraId = null;
             PreviewImage.Source = null;
             try { _desk.Stop(); } catch { }
             StatusText.Text = $"Camera error: {ex.Message}";
