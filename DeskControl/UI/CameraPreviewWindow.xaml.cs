@@ -1,0 +1,275 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace DeskControl.UI;
+
+internal partial class CameraPreviewWindow : Window
+{
+    private readonly IDesk _desk;
+    private readonly Action<string> _notify;
+    private readonly Action _onWillStartCamera;
+
+    private bool _isUpdatingUi;
+    private bool _isStreaming;
+    private bool _isStarting;
+    private int _sessionToken;
+    private BitmapSource? _pendingFrame;
+    private int _frameDispatchQueued;
+
+    private sealed record CameraOption(string Id, string Label);
+
+    public CameraPreviewWindow(IDesk desk, Action<string> notify, Action onWillStartCamera)
+    {
+        _desk = desk;
+        _notify = notify;
+        _onWillStartCamera = onWillStartCamera;
+
+        _isUpdatingUi = true;
+        ThemeManager.EnsureStylesLoaded(Resources);
+        InitializeComponent();
+        _isUpdatingUi = false;
+
+        PreviewKeyDown += OnPreviewKeyDown;
+        Closing += OnWindowClosing;
+        SourceInitialized += (_, _) => ApplyChrome();
+
+        ApplyTheme(ThemeManager.ResolveIsDark(_desk.Config.Theme));
+        RefreshCameras();
+    }
+
+    public void ApplyTheme(bool isDark)
+    {
+        ThemeManager.ApplyPalette(Resources, isDark);
+        Icon = IconFactory.CreateWindowIcon(isDark);
+        ApplyChrome();
+    }
+
+    private void ApplyChrome()
+    {
+        NativeMethods.ApplyWindowChromeAttributes(this, ThemeManager.ResolveIsDark(_desk.Config.Theme));
+    }
+
+    public void RefreshCameras()
+    {
+        _isUpdatingUi = true;
+        try
+        {
+            var cameras = _desk.Cameras;
+            var options = cameras
+                .Select(c => new CameraOption(
+                    c.Id,
+                    c.External ? $"{_desk.Name(c.Id, c.Name)} (External)" : _desk.Name(c.Id, c.Name)))
+                .ToList();
+
+            var prevId = (CameraSelector.SelectedItem as CameraOption)?.Id ?? _desk.Config.CameraId;
+            CameraSelector.ItemsSource = options;
+            CameraSelector.DisplayMemberPath = nameof(CameraOption.Label);
+
+            if (options.Count > 0)
+            {
+                var match = !string.IsNullOrWhiteSpace(prevId)
+                    ? options.FirstOrDefault(o => string.Equals(o.Id, prevId, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                match ??= options.FirstOrDefault(o => string.Equals(o.Id, UiHelpers.ResolvePreferredCamera(_desk)?.Id, StringComparison.OrdinalIgnoreCase));
+                CameraSelector.SelectedItem = match ?? options[0];
+            }
+            else
+            {
+                CameraSelector.SelectedItem = null;
+            }
+
+            MirrorToggle.IsChecked = _desk.Config.Mirror;
+            MirrorTransform.ScaleX = _desk.Config.Mirror ? -1 : 1;
+            UpdateOverlayState();
+        }
+        finally
+        {
+            _isUpdatingUi = false;
+        }
+    }
+
+    public void StopPreviewImmediate()
+    {
+        unchecked { _sessionToken++; }
+        bool wasActive = _isStreaming || _isStarting;
+        _isStreaming = false;
+        _isStarting = false;
+        Interlocked.Exchange(ref _pendingFrame, null);
+        PreviewImage.Source = null;
+        if (wasActive)
+        {
+            try
+            {
+                _desk.Stop();
+            }
+            catch
+            {
+                // Ignore stop errors during teardown.
+            }
+        }
+        UpdateOverlayState();
+    }
+
+    public void SelectCamera(string? cameraId, bool startImmediately)
+    {
+        RefreshCameras();
+        if (!string.IsNullOrWhiteSpace(cameraId) && CameraSelector.ItemsSource is IEnumerable<CameraOption> items)
+        {
+            var target = items.FirstOrDefault(o => string.Equals(o.Id, cameraId, StringComparison.OrdinalIgnoreCase));
+            if (target is not null)
+            {
+                _isUpdatingUi = true;
+                CameraSelector.SelectedItem = target;
+                _isUpdatingUi = false;
+            }
+        }
+        if (startImmediately)
+            _ = StartPreviewAsync();
+    }
+
+    private async Task StartPreviewAsync()
+    {
+        if (CameraSelector.SelectedItem is not CameraOption selected)
+        {
+            StatusText.Text = "No camera available.";
+            UpdateOverlayState("No camera detected", "Connect a camera and refresh DeskControl.");
+            return;
+        }
+
+        _onWillStartCamera();
+        StopPreviewImmediate();
+
+        int token = unchecked(++_sessionToken);
+        _isStarting = true;
+        UpdateOverlayState("Starting camera...", $"Connecting to {selected.Label}");
+        StatusText.Text = $"Starting {selected.Label}...";
+
+        try
+        {
+            await _desk.StartAsync(selected.Id, frame => OnFrameReceived(frame, token));
+
+            if (token != _sessionToken)
+            {
+                try { _desk.Stop(); } catch { }
+                return;
+            }
+
+            _isStarting = false;
+            _isStreaming = true;
+            StatusText.Text = $"Live — {selected.Label}";
+            UpdateOverlayState();
+        }
+        catch (Exception ex)
+        {
+            if (token != _sessionToken) return;
+            _isStarting = false;
+            _isStreaming = false;
+            PreviewImage.Source = null;
+            try { _desk.Stop(); } catch { }
+            StatusText.Text = $"Camera error: {ex.Message}";
+            UpdateOverlayState("Unable to start camera", ex.Message);
+        }
+    }
+
+    private void OnFrameReceived(BitmapSource frame, int token)
+    {
+        if (frame is null || token != _sessionToken) return;
+
+        Volatile.Write(ref _pendingFrame, frame);
+        if (Interlocked.Exchange(ref _frameDispatchQueued, 1) == 0)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                Interlocked.Exchange(ref _frameDispatchQueued, 0);
+                if (token != _sessionToken || !_isStreaming || !IsVisible)
+                {
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    return;
+                }
+
+                var next = Interlocked.Exchange(ref _pendingFrame, null);
+                if (next is not null)
+                    PreviewImage.Source = next;
+            });
+        }
+    }
+
+    private void UpdateOverlayState(string? title = null, string? subtitle = null)
+    {
+        bool hasCameras = CameraSelector.Items.Count > 0;
+        StartStopButton.IsEnabled = hasCameras && !_isStarting;
+        OverlayStartButton.IsEnabled = hasCameras && !_isStarting;
+        StartStopButton.Content = _isStreaming ? "Stop Preview" : (_isStarting ? "Starting..." : "Start Preview");
+
+        if (_isStreaming)
+        {
+            IdleOverlay.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            IdleOverlay.Visibility = Visibility.Visible;
+            OverlayTitle.Text = title ?? (hasCameras ? "Camera preview is off" : "No camera detected");
+            OverlaySubtitle.Text = subtitle ?? (hasCameras
+                ? "Preview starts only on explicit action and releases immediately when closed."
+                : "Connect a camera device and click Refresh in DeskControl.");
+            OverlayStartButton.Visibility = _isStarting || !hasCameras ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void StartStopButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isStreaming || _isStarting)
+        {
+            StopPreviewImmediate();
+            StatusText.Text = "Camera stopped";
+        }
+        else
+        {
+            _ = StartPreviewAsync();
+        }
+    }
+
+    private void CameraSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingUi) return;
+        if (CameraSelector.SelectedItem is CameraOption opt)
+        {
+            _desk.Config.CameraId = opt.Id;
+            _desk.Save();
+            if (_isStreaming || _isStarting)
+                _ = StartPreviewAsync();
+        }
+    }
+
+    private void MirrorToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi) return;
+        bool mirror = MirrorToggle.IsChecked == true;
+        _desk.Config.Mirror = mirror;
+        MirrorTransform.ScaleX = mirror ? -1 : 1;
+        _desk.Save();
+    }
+
+    private void CameraSettingsButton_Click(object sender, RoutedEventArgs e) =>
+        UiHelpers.OpenWindowsSettings("ms-settings:camera", _notify);
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        StopPreviewImmediate();
+    }
+}

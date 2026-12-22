@@ -1,0 +1,1199 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace DeskControl.UI;
+
+internal partial class FlyoutWindow : Window
+{
+    private readonly IDesk _desk;
+    private readonly Action _openSettings;
+    private readonly Action<string?, bool> _openLargerCamera;
+    private readonly Action<string> _notify;
+    private readonly Action _exit;
+
+    private readonly DispatcherTimer _micTimer;
+    private readonly DispatcherTimer _toastTimer;
+    private readonly HashSet<string> _expandedDevices = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _isUpdatingUi;
+    private bool _isDraggingOutput;
+    private bool _isDraggingInput;
+    private bool _isMicTesting;
+    private bool _isCameraExpanded;
+    private bool _isCameraStarting;
+    private bool _isCameraStreaming;
+    private int _cameraSessionToken;
+    private BitmapSource? _pendingFrame;
+    private int _frameDispatchQueued;
+    private bool _allowRealClose;
+    private DateTime _toastExpiresUtc = DateTime.MinValue;
+
+    private sealed record CameraChoice(string Id, string Label);
+
+    public DateTime LastDeactivatedUtc { get; private set; } = DateTime.MinValue;
+
+    public FlyoutWindow(
+        IDesk desk,
+        Action openSettings,
+        Action<string?, bool> openLargerCamera,
+        Action<string> notify,
+        Action exit)
+    {
+        _desk = desk;
+        _openSettings = openSettings;
+        _openLargerCamera = openLargerCamera;
+        _notify = notify;
+        _exit = exit;
+
+        _isUpdatingUi = true;
+        ThemeManager.EnsureStylesLoaded(Resources);
+        InitializeComponent();
+        _isUpdatingUi = false;
+
+        _micTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(50)
+        };
+        _micTimer.Tick += MicTimer_Tick;
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            if (DateTime.UtcNow >= _toastExpiresUtc)
+                ToastBanner.Visibility = Visibility.Collapsed;
+        };
+
+        Deactivated += OnWindowDeactivated;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
+        Closing += OnWindowClosing;
+
+        ApplyTheme(ThemeManager.ResolveIsDark(_desk.Config.Theme));
+        RefreshAll();
+    }
+
+    public void ApplyTheme(bool isDark)
+    {
+        ThemeManager.ApplyPalette(Resources, isDark);
+    }
+
+    public void OpenFlyout()
+    {
+        Topmost = _desk.Config.Topmost;
+        RefreshAll();
+
+        var placement = NativeMethods.GetMonitorAtCursor();
+        MaxHeight = Math.Max(320, placement.WorkAreaDip.Height - 24);
+
+        // Pre-show at opacity 0 so WPF measures ActualHeight cleanly across monitors before animating.
+        RootShell.Opacity = 0;
+        ShellTranslate.Y = 10;
+
+        PositionOnMonitor(placement);
+
+        if (!IsVisible)
+            Show();
+        Activate();
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (!IsVisible) return;
+            var actualPlacement = NativeMethods.GetMonitorAtCursor();
+            MaxHeight = Math.Max(320, actualPlacement.WorkAreaDip.Height - 24);
+            UpdateLayout();
+            PositionOnMonitor(actualPlacement);
+            AnimateOpen();
+        });
+    }
+
+    public void Dismiss()
+    {
+        StopMicMeterImmediate();
+        StopCameraImmediate();
+
+        if (IsVisible)
+            Hide();
+    }
+
+    public void ForceClose()
+    {
+        _allowRealClose = true;
+        _toastTimer.Stop();
+        StopMicMeterImmediate();
+        StopCameraImmediate();
+        Close();
+    }
+
+    public void ShowToast(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        ToastText.Text = message;
+        ToastBanner.Visibility = Visibility.Visible;
+        _toastExpiresUtc = DateTime.UtcNow.AddSeconds(3.9);
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    public void StopCameraImmediate()
+    {
+        unchecked { _cameraSessionToken++; }
+        bool wasActive = _isCameraStreaming || _isCameraStarting;
+        _isCameraStreaming = false;
+        _isCameraStarting = false;
+        Interlocked.Exchange(ref _pendingFrame, null);
+        CameraPreviewImage.Source = null;
+
+        if (wasActive)
+        {
+            try
+            {
+                _desk.Stop();
+            }
+            catch
+            {
+                // Ignore stop errors during dismiss.
+            }
+        }
+
+        UpdateCameraOverlay();
+    }
+
+    public void StopMicMeterImmediate()
+    {
+        bool wasTesting = _isMicTesting;
+        _isMicTesting = false;
+        if (_micTimer.IsEnabled)
+            _micTimer.Stop();
+
+        if (wasTesting)
+        {
+            try
+            {
+                _desk.StopMeter();
+            }
+            catch
+            {
+                // Ignore meter stop errors during dismiss.
+            }
+        }
+
+        MicMeterPanel.Visibility = Visibility.Collapsed;
+        MicMeterFill.Width = 0;
+        MicMeterValueText.Text = "0%";
+        MicTestButton.Content = "Test Mic";
+    }
+
+    public void RefreshAll()
+    {
+        _isUpdatingUi = true;
+        try
+        {
+            Topmost = _desk.Config.Topmost;
+            TopmostButton.IsChecked = _desk.Config.Topmost;
+
+            int connectedCount = _desk.Devices.Count(d => d.Connected && !UiHelpers.IsHidden(_desk.Config, d.Id));
+            HeaderSummaryText.Text = connectedCount == 1 ? "1 device" : $"{connectedCount} devices";
+
+            BuildProfiles();
+            BuildAudio();
+            RefreshCameraControls();
+            BuildPeripherals();
+        }
+        finally
+        {
+            _isUpdatingUi = false;
+        }
+    }
+
+    private void PositionOnMonitor(NativeMethods.MonitorPlacement p)
+    {
+        var work = p.WorkAreaDip;
+        var mon = p.MonitorAreaDip;
+
+        double w = Width;
+        double h = ActualHeight > 10 ? ActualHeight : Math.Min(640, MaxHeight);
+        h = Math.Min(h, Math.Max(200, work.Height - 24));
+
+        const double margin = 12.0;
+
+        bool taskbarBottom = work.Bottom < mon.Bottom - 2;
+        bool taskbarTop = work.Top > mon.Top + 2;
+        bool taskbarLeft = work.Left > mon.Left + 2;
+        bool taskbarRight = work.Right < mon.Right - 2;
+
+        double left;
+        double top;
+
+        if (taskbarLeft)
+        {
+            left = work.Left + margin;
+            top = Math.Clamp(p.CursorDip.Y - h / 2.0, work.Top + margin, Math.Max(work.Top + margin, work.Bottom - h - margin));
+        }
+        else if (taskbarRight)
+        {
+            left = work.Right - w - margin;
+            top = Math.Clamp(p.CursorDip.Y - h / 2.0, work.Top + margin, Math.Max(work.Top + margin, work.Bottom - h - margin));
+        }
+        else if (taskbarTop)
+        {
+            top = work.Top + margin;
+            bool cursorNearTop = p.CursorDip.X >= work.Left && p.CursorDip.X <= work.Right && Math.Abs(p.CursorDip.Y - work.Top) < 120;
+            double desiredLeft = cursorNearTop ? p.CursorDip.X - w / 2.0 : work.Right - w - margin;
+            left = Math.Clamp(desiredLeft, work.Left + margin, Math.Max(work.Left + margin, work.Right - w - margin));
+        }
+        else
+        {
+            // Default bottom taskbar (or auto-hide taskbar): anchor near tray on bottom-right or cursor if near taskbar
+            top = Math.Max(work.Top + margin, work.Bottom - h - margin);
+            bool cursorNearBottom = p.CursorDip.X >= work.Left && p.CursorDip.X <= work.Right && p.CursorDip.Y >= work.Bottom - 100;
+            double desiredLeft = cursorNearBottom ? p.CursorDip.X - w / 2.0 : work.Right - w - margin;
+            left = Math.Clamp(desiredLeft, work.Left + margin, Math.Max(work.Left + margin, work.Right - w - margin));
+        }
+
+        // Convert logical DIP to WPF window coordinates respecting current window DPI if already shown
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
+        {
+            double wpfScaleX = target.TransformToDevice.M11;
+            double wpfScaleY = target.TransformToDevice.M22;
+            if (wpfScaleX > 0 && wpfScaleY > 0)
+            {
+                Left = left * p.ScaleX / wpfScaleX;
+                Top = top * p.ScaleY / wpfScaleY;
+                return;
+            }
+        }
+
+        Left = left;
+        Top = top;
+    }
+
+    private void AnimateOpen()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(150);
+
+        var fade = new DoubleAnimation(0, 1, duration) { EasingFunction = ease };
+        var slide = new DoubleAnimation(10, 0, duration) { EasingFunction = ease };
+
+        RootShell.BeginAnimation(OpacityProperty, fade);
+        ShellTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private void BuildProfiles()
+    {
+        ProfilesPanel.Children.Clear();
+        var profiles = _desk.Config.Profiles;
+        if (profiles.Count == 0)
+        {
+            ProfilesPanel.Children.Add(new TextBlock
+            {
+                Text = "No profiles configured — add one in Settings.",
+                Style = (Style)Resources["MutedTextStyle"]
+            });
+            return;
+        }
+
+        foreach (var profile in profiles)
+        {
+            bool active = UiHelpers.IsProfileActive(_desk, profile);
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (active)
+            {
+                var dot = new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                dot.SetResourceReference(Shape.FillProperty, "AccentBrush");
+                content.Children.Add(dot);
+            }
+
+            content.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(profile.Name) ? "Unnamed" : profile.Name,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium,
+                FontSize = 12
+            });
+
+            if (!string.IsNullOrWhiteSpace(profile.Shortcut))
+            {
+                var shortcut = new TextBlock
+                {
+                    Text = profile.Shortcut,
+                    FontSize = 10,
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                shortcut.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+                content.Children.Add(shortcut);
+            }
+
+            var btn = new Button
+            {
+                Style = (Style)Resources["FluentButtonStyle"],
+                Content = content,
+                Padding = new Thickness(10, 5, 10, 5),
+                Margin = new Thickness(0, 0, 6, 6)
+            };
+            if (active)
+            {
+                btn.SetResourceReference(BackgroundProperty, "AccentSubtleBrush");
+                btn.SetResourceReference(BorderBrushProperty, "AccentBorderBrush");
+            }
+            btn.Click += (_, _) => _desk.Apply(profile);
+            ProfilesPanel.Children.Add(btn);
+        }
+    }
+
+    private void BuildAudio()
+    {
+        var outputs = UiHelpers.OrderedEndpoints(_desk, input: false);
+        var activeOutput = outputs.FirstOrDefault(e => e.Default) ?? outputs.FirstOrDefault(e => e.Available);
+
+        OutputControlRow.IsEnabled = activeOutput is not null;
+        OutputPresetsRow.IsEnabled = activeOutput is not null;
+        if (activeOutput is not null)
+        {
+            ActiveOutputStatusText.Text = _desk.Name(activeOutput.Id, activeOutput.Name);
+            OutputMuteIcon.Data = activeOutput.Muted ? UiHelpers.Icons.SpeakerMuted : UiHelpers.Icons.Speaker;
+            OutputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeOutput.Muted ? "DangerBrush" : "TextPrimaryBrush");
+            if (!_isDraggingOutput)
+                OutputVolumeSlider.Value = Math.Clamp(activeOutput.Volume, 0, 100);
+            OutputVolumeText.Text = activeOutput.Muted ? "Muted" : $"{activeOutput.Volume}%";
+        }
+        else
+        {
+            ActiveOutputStatusText.Text = "No output device";
+            OutputMuteIcon.Data = UiHelpers.Icons.SpeakerMuted;
+            OutputVolumeSlider.Value = 0;
+            OutputVolumeText.Text = "—";
+        }
+
+        OutputEndpointsStack.Children.Clear();
+        if (outputs.Count == 0)
+        {
+            OutputEndpointsStack.Children.Add(BuildEmptyHint("No audio output endpoints found."));
+        }
+        else
+        {
+            foreach (var ep in outputs)
+                OutputEndpointsStack.Children.Add(BuildEndpointRow(ep));
+        }
+
+        var inputs = UiHelpers.OrderedEndpoints(_desk, input: true);
+        var activeInput = inputs.FirstOrDefault(e => e.Default) ?? inputs.FirstOrDefault(e => e.Available);
+
+        InputControlRow.IsEnabled = activeInput is not null;
+        MicTestButton.IsEnabled = activeInput is not null && activeInput.Available;
+        if (activeInput is not null)
+        {
+            InputMuteIcon.Data = activeInput.Muted ? UiHelpers.Icons.MicMuted : UiHelpers.Icons.Mic;
+            InputMuteIcon.SetResourceReference(Shape.StrokeProperty, activeInput.Muted ? "DangerBrush" : "TextPrimaryBrush");
+            if (!_isDraggingInput)
+                InputVolumeSlider.Value = Math.Clamp(activeInput.Volume, 0, 100);
+            InputVolumeText.Text = activeInput.Muted ? "Muted" : $"{activeInput.Volume}%";
+        }
+        else
+        {
+            StopMicMeterImmediate();
+            InputMuteIcon.Data = UiHelpers.Icons.MicMuted;
+            InputVolumeSlider.Value = 0;
+            InputVolumeText.Text = "—";
+        }
+
+        InputEndpointsStack.Children.Clear();
+        if (inputs.Count == 0)
+        {
+            InputEndpointsStack.Children.Add(BuildEmptyHint("No microphone inputs found."));
+        }
+        else
+        {
+            foreach (var ep in inputs)
+                InputEndpointsStack.Children.Add(BuildEndpointRow(ep));
+        }
+    }
+
+    private UIElement BuildEndpointRow(Endpoint ep)
+    {
+        bool available = ep.Available;
+        bool isDefault = ep.Default;
+        string displayName = _desk.Name(ep.Id, ep.Name);
+        bool pinned = UiHelpers.IsPinned(_desk.Config, ep.Id);
+
+        var row = new Border
+        {
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(9, 6, 8, 6),
+            Margin = new Thickness(0, 2, 0, 0),
+            BorderThickness = new Thickness(1),
+            Cursor = available ? Cursors.Hand : Cursors.Arrow,
+            Opacity = available ? 1.0 : 0.56
+        };
+
+        if (isDefault)
+        {
+            row.SetResourceReference(Border.BackgroundProperty, "AccentSubtleBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "AccentBorderBrush");
+        }
+        else
+        {
+            row.Background = Brushes.Transparent;
+            row.BorderBrush = Brushes.Transparent;
+        }
+
+        if (available)
+        {
+            row.MouseEnter += (_, _) =>
+            {
+                if (!isDefault) row.SetResourceReference(Border.BackgroundProperty, "ControlHoverBrush");
+            };
+            row.MouseLeave += (_, _) =>
+            {
+                if (!isDefault) row.Background = Brushes.Transparent;
+            };
+            row.MouseLeftButtonUp += (_, _) =>
+            {
+                if (ep.Input && _isMicTesting)
+                    StopMicMeterImmediate();
+                _desk.Select(ep.Id);
+            };
+        }
+
+        if (!string.Equals(displayName, ep.Name, StringComparison.Ordinal))
+            row.ToolTip = $"Hardware: {ep.Name}";
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        // Active radio/status dot
+        var dot = new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        dot.SetResourceReference(Shape.FillProperty, isDefault ? "AccentBrush" : (available ? "TextMutedBrush" : "DividerBrush"));
+        grid.Children.Add(dot);
+
+        // Name + optional Pin/State
+        var namePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        namePanel.Children.Add(new TextBlock
+        {
+            Text = displayName,
+            FontSize = 12,
+            FontWeight = isDefault ? FontWeights.SemiBold : FontWeights.Normal,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 225
+        });
+        if (pinned)
+        {
+            var pinTag = new TextBlock
+            {
+                Text = "Pinned",
+                FontSize = 10,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            pinTag.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            namePanel.Children.Add(pinTag);
+        }
+        Grid.SetColumn(namePanel, 1);
+        grid.Children.Add(namePanel);
+
+        // Right status / quick mute
+        var rightPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (!available)
+        {
+            var statePill = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1)
+            };
+            statePill.SetResourceReference(Border.BackgroundProperty, "ControlBackgroundBrush");
+            var stateText = new TextBlock { Text = ep.State, FontSize = 10.5 };
+            stateText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            statePill.Child = stateText;
+            rightPanel.Children.Add(statePill);
+        }
+        else
+        {
+            var volText = new TextBlock
+            {
+                Text = ep.Muted ? "Muted" : $"{ep.Volume}%",
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0)
+            };
+            volText.SetResourceReference(TextBlock.ForegroundProperty, ep.Muted ? "DangerBrush" : "TextSecondaryBrush");
+            rightPanel.Children.Add(volText);
+
+            var quickMuteBtn = new Button
+            {
+                Style = (Style)Resources["FluentGhostButtonStyle"],
+                Width = 22,
+                Height = 22,
+                Padding = new Thickness(3),
+                ToolTip = ep.Muted ? "Unmute" : "Mute"
+            };
+            var iconPath = new Path
+            {
+                Width = 12,
+                Height = 12,
+                Stretch = Stretch.Uniform,
+                StrokeThickness = 1.6,
+                Data = ep.Input
+                    ? (ep.Muted ? UiHelpers.Icons.MicMuted : UiHelpers.Icons.Mic)
+                    : (ep.Muted ? UiHelpers.Icons.SpeakerMuted : UiHelpers.Icons.Speaker)
+            };
+            iconPath.SetResourceReference(Shape.StrokeProperty, ep.Muted ? "DangerBrush" : "TextMutedBrush");
+            quickMuteBtn.Content = iconPath;
+            quickMuteBtn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                _desk.Mute(ep.Id, !ep.Muted);
+            };
+            rightPanel.Children.Add(quickMuteBtn);
+        }
+        Grid.SetColumn(rightPanel, 2);
+        grid.Children.Add(rightPanel);
+
+        row.Child = grid;
+        return row;
+    }
+
+    private void RefreshCameraControls()
+    {
+        var cameras = _desk.Cameras.Where(c => !UiHelpers.IsHidden(_desk.Config, c.Id)).ToList();
+        if (cameras.Count == 0)
+            cameras = _desk.Cameras.ToList();
+
+        var choices = cameras
+            .Select(c => new CameraChoice(c.Id, c.External ? $"{_desk.Name(c.Id, c.Name)} (External)" : _desk.Name(c.Id, c.Name)))
+            .ToList();
+
+        var prevId = (CameraSelector.SelectedItem as CameraChoice)?.Id;
+        CameraSelector.ItemsSource = choices;
+        CameraSelector.DisplayMemberPath = nameof(CameraChoice.Label);
+
+        var preferred = UiHelpers.ResolvePreferredCamera(_desk);
+        CameraChoice? selected = null;
+        if (!string.IsNullOrWhiteSpace(prevId))
+            selected = choices.FirstOrDefault(c => string.Equals(c.Id, prevId, StringComparison.OrdinalIgnoreCase));
+        selected ??= preferred is not null
+            ? choices.FirstOrDefault(c => string.Equals(c.Id, preferred.Id, StringComparison.OrdinalIgnoreCase))
+            : null;
+        selected ??= choices.FirstOrDefault();
+
+        CameraSelector.SelectedItem = selected;
+        CameraHeaderSubtitle.Text = selected is not null ? selected.Label : "No camera";
+
+        CameraMirrorToggle.IsChecked = _desk.Config.Mirror;
+        CameraMirrorTransform.ScaleX = _desk.Config.Mirror ? -1 : 1;
+
+        UpdateCameraOverlay();
+    }
+
+    private void UpdateCameraOverlay(string? errorTitle = null, string? errorHint = null)
+    {
+        bool hasCamera = CameraSelector.Items.Count > 0;
+        CameraStartButton.IsEnabled = hasCamera && !_isCameraStarting;
+        CameraLargerViewButton.IsEnabled = hasCamera;
+
+        if (_isCameraStreaming)
+        {
+            CameraIdleOverlay.Visibility = Visibility.Collapsed;
+            CameraStopOverlayButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CameraIdleOverlay.Visibility = Visibility.Visible;
+            CameraStopOverlayButton.Visibility = Visibility.Collapsed;
+            CameraOverlayTitle.Text = errorTitle ?? (hasCamera ? "Camera is off" : "No camera detected");
+            CameraOverlayHint.Text = errorHint ?? (hasCamera
+                ? "Starts only when requested and releases on hide."
+                : "Connect a camera and refresh DeskControl.");
+            CameraStartButton.Content = errorTitle is not null ? "Retry" : "Start Preview";
+            CameraStartButton.Visibility = _isCameraStarting || !hasCamera ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private async Task StartCameraPreviewAsync()
+    {
+        if (CameraSelector.SelectedItem is not CameraChoice choice)
+        {
+            UpdateCameraOverlay("No camera detected", "Connect a camera and refresh.");
+            return;
+        }
+
+        StopCameraImmediate();
+        int token = unchecked(++_cameraSessionToken);
+        _isCameraStarting = true;
+        UpdateCameraOverlay("Starting camera...", choice.Label);
+
+        try
+        {
+            await _desk.StartAsync(choice.Id, frame => OnCameraFrameReceived(frame, token));
+
+            if (token != _cameraSessionToken)
+            {
+                try { _desk.Stop(); } catch { }
+                return;
+            }
+
+            _isCameraStarting = false;
+            _isCameraStreaming = true;
+            UpdateCameraOverlay();
+        }
+        catch (Exception ex)
+        {
+            if (token != _cameraSessionToken) return;
+            _isCameraStarting = false;
+            _isCameraStreaming = false;
+            CameraPreviewImage.Source = null;
+            try { _desk.Stop(); } catch { }
+            UpdateCameraOverlay("Camera start failed", ex.Message);
+        }
+    }
+
+    private void OnCameraFrameReceived(BitmapSource frame, int token)
+    {
+        if (frame is null || token != _cameraSessionToken) return;
+
+        Volatile.Write(ref _pendingFrame, frame);
+        if (Interlocked.Exchange(ref _frameDispatchQueued, 1) == 0)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                Interlocked.Exchange(ref _frameDispatchQueued, 0);
+                if (token != _cameraSessionToken || !_isCameraStreaming || !IsVisible)
+                {
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    return;
+                }
+
+                var next = Interlocked.Exchange(ref _pendingFrame, null);
+                if (next is not null)
+                    CameraPreviewImage.Source = next;
+            });
+        }
+    }
+
+    private void BuildPeripherals()
+    {
+        DevicesStack.Children.Clear();
+        var devices = UiHelpers.OrderedPeripherals(_desk);
+        DevicesCountText.Text = $"{devices.Count(d => d.Connected)}/{devices.Count}";
+
+        if (devices.Count == 0)
+        {
+            DevicesStack.Children.Add(BuildEmptyHint("No peripherals detected. Click Connect / Echo or Refresh."));
+            return;
+        }
+
+        var bluetooth = devices.Where(UiHelpers.IsBluetoothDevice).ToList();
+        var other = devices.Where(d => !UiHelpers.IsBluetoothDevice(d)).ToList();
+
+        if (bluetooth.Count > 0)
+        {
+            DevicesStack.Children.Add(BuildGroupHeader("Bluetooth"));
+            foreach (var d in bluetooth)
+                DevicesStack.Children.Add(BuildPeripheralRow(d, isBluetooth: true));
+        }
+
+        if (other.Count > 0)
+        {
+            DevicesStack.Children.Add(BuildGroupHeader("Connected Peripherals", topMargin: bluetooth.Count > 0 ? 8 : 0));
+            foreach (var d in other)
+                DevicesStack.Children.Add(BuildPeripheralRow(d, isBluetooth: false));
+        }
+    }
+
+    private TextBlock BuildGroupHeader(string title, double topMargin = 0)
+    {
+        var tb = new TextBlock
+        {
+            Text = title,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(2, topMargin, 0, 4)
+        };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        return tb;
+    }
+
+    private Border BuildPeripheralRow(Peripheral dev, bool isBluetooth)
+    {
+        string displayName = _desk.Name(dev.Id, dev.Name);
+        bool expanded = _expandedDevices.Contains(dev.Id);
+        bool pinned = UiHelpers.IsPinned(_desk.Config, dev.Id);
+
+        var container = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 7, 9, 7),
+            Margin = new Thickness(0, 0, 0, 5),
+            BorderThickness = new Thickness(1)
+        };
+        container.SetResourceReference(Border.BackgroundProperty, "CardElevatedBrush");
+        container.SetResourceReference(Border.BorderBrushProperty, "CardBorderBrush");
+
+        var stack = new StackPanel();
+
+        // Main row
+        var headerGrid = new Grid { Cursor = Cursors.Hand };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new Path
+        {
+            Width = 14,
+            Height = 14,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.6,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Data = isBluetooth ? UiHelpers.Icons.Bluetooth : UiHelpers.Icons.UsbDevice
+        };
+        icon.SetResourceReference(Shape.StrokeProperty, dev.Connected ? "AccentBrush" : "TextMutedBrush");
+        headerGrid.Children.Add(icon);
+
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = displayName,
+            FontSize = 12,
+            FontWeight = FontWeights.Medium,
+            MaxWidth = 185,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        if (pinned)
+        {
+            var pinLbl = new TextBlock
+            {
+                Text = "★",
+                FontSize = 10,
+                Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            pinLbl.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            titleRow.Children.Add(pinLbl);
+        }
+        titleStack.Children.Add(titleRow);
+
+        string battText = UiHelpers.FormatBatteryText(dev, _desk.Config.LowBattery, out bool isLowBatt, out bool isBattUnavail);
+        var subRow = new TextBlock
+        {
+            Text = $"{dev.Category} · {battText}",
+            FontSize = 10.5,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        subRow.SetResourceReference(TextBlock.ForegroundProperty, isLowBatt ? "WarningBrush" : (isBattUnavail ? "TextMutedBrush" : "TextSecondaryBrush"));
+        titleStack.Children.Add(subRow);
+
+        Grid.SetColumn(titleStack, 1);
+        headerGrid.Children.Add(titleStack);
+
+        var rightBadges = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var statusPill = new Border
+        {
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2, 7, 2),
+            Margin = new Thickness(6, 0, 6, 0)
+        };
+        statusPill.SetResourceReference(Border.BackgroundProperty, dev.Connected ? "SuccessSubtleBrush" : "ControlBackgroundBrush");
+        var statusText = new TextBlock
+        {
+            Text = dev.Connected ? "Connected" : (isBluetooth ? "Paired" : "Offline"),
+            FontSize = 10.5,
+            FontWeight = FontWeights.Medium
+        };
+        statusText.SetResourceReference(TextBlock.ForegroundProperty, dev.Connected ? "SuccessBrush" : "TextMutedBrush");
+        statusPill.Child = statusText;
+        rightBadges.Children.Add(statusPill);
+
+        var chevron = new Path
+        {
+            Width = 10,
+            Height = 10,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Data = expanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown
+        };
+        chevron.SetResourceReference(Shape.StrokeProperty, "TextMutedBrush");
+        rightBadges.Children.Add(chevron);
+
+        Grid.SetColumn(rightBadges, 2);
+        headerGrid.Children.Add(rightBadges);
+
+        headerGrid.MouseLeftButtonUp += (_, _) =>
+        {
+            if (!_expandedDevices.Remove(dev.Id))
+                _expandedDevices.Add(dev.Id);
+            BuildPeripherals();
+        };
+
+        stack.Children.Add(headerGrid);
+
+        if (expanded)
+        {
+            var details = new Border
+            {
+                Margin = new Thickness(0, 8, 0, 0),
+                Padding = new Thickness(8, 7, 8, 4),
+                BorderThickness = new Thickness(0, 1, 0, 0)
+            };
+            details.SetResourceReference(Border.BorderBrushProperty, "DividerBrush");
+
+            var detailStack = new StackPanel();
+            if (!string.Equals(displayName, dev.Name, StringComparison.Ordinal))
+                detailStack.Children.Add(BuildDetailLine("Hardware Name", dev.Name));
+            detailStack.Children.Add(BuildDetailLine("Connection", dev.Connection));
+            detailStack.Children.Add(BuildDetailLine("Battery", battText));
+            detailStack.Children.Add(BuildDetailLine("Hardware", string.IsNullOrWhiteSpace(dev.Hardware) ? "Not reported" : dev.Hardware));
+            detailStack.Children.Add(BuildDetailLine("Updated", dev.Updated.HasValue ? dev.Updated.Value.ToLocalTime().ToString("g") : "Not yet scanned"));
+            detailStack.Children.Add(BuildDetailLine("Device ID", dev.Id));
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var pinBtn = new Button
+            {
+                Style = (Style)Resources["FluentButtonStyle"],
+                Content = pinned ? "Unpin" : "Pin",
+                FontSize = 11,
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            pinBtn.Click += (_, _) =>
+            {
+                var pref = UiHelpers.GetOrCreatePreference(_desk.Config, dev.Id);
+                pref.Pinned = !pref.Pinned;
+                _desk.Save();
+                BuildPeripherals();
+            };
+            actions.Children.Add(pinBtn);
+
+            var hideBtn = new Button
+            {
+                Style = (Style)Resources["FluentButtonStyle"],
+                Content = "Hide",
+                FontSize = 11,
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            hideBtn.Click += (_, _) =>
+            {
+                var pref = UiHelpers.GetOrCreatePreference(_desk.Config, dev.Id);
+                pref.Hidden = true;
+                _desk.Save();
+                BuildPeripherals();
+            };
+            actions.Children.Add(hideBtn);
+
+            if (isBluetooth)
+            {
+                var btBtn = new Button
+                {
+                    Style = (Style)Resources["FluentButtonStyle"],
+                    Content = "Bluetooth Settings",
+                    FontSize = 11,
+                    Padding = new Thickness(8, 3, 8, 3)
+                };
+                btBtn.Click += (_, _) => UiHelpers.OpenWindowsSettings("ms-settings:bluetooth", _notify);
+                actions.Children.Add(btBtn);
+            }
+
+            detailStack.Children.Add(actions);
+            details.Child = detailStack;
+            stack.Children.Add(details);
+        }
+
+        container.Child = stack;
+        return container;
+    }
+
+    private UIElement BuildDetailLine(string label, string value)
+    {
+        var g = new Grid { Margin = new Thickness(0, 1, 0, 1) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var lbl = new TextBlock { Text = label, FontSize = 10.5 };
+        lbl.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+
+        var val = new TextBlock
+        {
+            Text = value,
+            FontSize = 10.5,
+            TextWrapping = TextWrapping.Wrap
+        };
+        val.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        Grid.SetColumn(val, 1);
+
+        g.Children.Add(lbl);
+        g.Children.Add(val);
+        return g;
+    }
+
+    private TextBlock BuildEmptyHint(string text)
+    {
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = 11.5,
+            Margin = new Thickness(4, 4, 4, 2)
+        };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        return tb;
+    }
+
+    private Endpoint? ActiveOutput() =>
+        _desk.Audio.FirstOrDefault(e => !e.Input && e.Default)
+        ?? _desk.Audio.FirstOrDefault(e => !e.Input && e.Available);
+
+    private Endpoint? ActiveInput() =>
+        _desk.Audio.FirstOrDefault(e => e.Input && e.Default)
+        ?? _desk.Audio.FirstOrDefault(e => e.Input && e.Available);
+
+    private void TopmostButton_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi) return;
+        bool topmost = TopmostButton.IsChecked == true;
+        _desk.Config.Topmost = topmost;
+        Topmost = topmost;
+        _desk.Save();
+    }
+
+    private void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        _desk.Refresh();
+        ShowToast("Refreshing devices...");
+    }
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _openSettings();
+    }
+
+    private void ExitButton_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _exit();
+    }
+
+    private void DismissToast_Click(object sender, RoutedEventArgs e) =>
+        ToastBanner.Visibility = Visibility.Collapsed;
+
+    private void OutputMuteButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ep = ActiveOutput();
+        if (ep is not null)
+            _desk.Mute(ep.Id, !ep.Muted);
+    }
+
+    private void OutputPreset_Click(object sender, RoutedEventArgs e)
+    {
+        var ep = ActiveOutput();
+        if (ep is null || sender is not Button btn) return;
+        if (int.TryParse(btn.Tag as string, out int vol))
+        {
+            _desk.Volume(ep.Id, vol);
+            if (ep.Muted && vol > 0)
+                _desk.Mute(ep.Id, false);
+        }
+    }
+
+    private void OutputSlider_PreviewMouseDown(object sender, MouseButtonEventArgs e) => _isDraggingOutput = true;
+    private void OutputSlider_PreviewMouseUp(object sender, MouseButtonEventArgs e) => _isDraggingOutput = false;
+    private void OutputSlider_LostMouseCapture(object sender, MouseEventArgs e) => _isDraggingOutput = false;
+
+    private void OutputVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isUpdatingUi) return;
+        var ep = ActiveOutput();
+        if (ep is null) return;
+        int val = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        OutputVolumeText.Text = ep.Muted ? "Muted" : $"{val}%";
+        _desk.Volume(ep.Id, val);
+    }
+
+    private void InputMuteButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ep = ActiveInput();
+        if (ep is not null)
+            _desk.Mute(ep.Id, !ep.Muted);
+    }
+
+    private void InputSlider_PreviewMouseDown(object sender, MouseButtonEventArgs e) => _isDraggingInput = true;
+    private void InputSlider_PreviewMouseUp(object sender, MouseButtonEventArgs e) => _isDraggingInput = false;
+    private void InputSlider_LostMouseCapture(object sender, MouseEventArgs e) => _isDraggingInput = false;
+
+    private void InputVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isUpdatingUi) return;
+        var ep = ActiveInput();
+        if (ep is null) return;
+        int val = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        InputVolumeText.Text = ep.Muted ? "Muted" : $"{val}%";
+        _desk.Volume(ep.Id, val);
+    }
+
+    private void MicTestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isMicTesting)
+        {
+            StopMicMeterImmediate();
+            return;
+        }
+
+        var ep = ActiveInput();
+        if (ep is null || !ep.Available) return;
+
+        _isMicTesting = true;
+        MicTestButton.Content = "Stop Test";
+        MicMeterPanel.Visibility = Visibility.Visible;
+        _micTimer.Start();
+    }
+
+    private void MicTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isMicTesting || !IsVisible)
+        {
+            StopMicMeterImmediate();
+            return;
+        }
+
+        var ep = ActiveInput();
+        if (ep is null || !ep.Available)
+        {
+            StopMicMeterImmediate();
+            return;
+        }
+
+        float peak;
+        try
+        {
+            peak = Math.Clamp(_desk.Peak(ep.Id), 0f, 1f);
+        }
+        catch
+        {
+            StopMicMeterImmediate();
+            return;
+        }
+        double trackWidth = (MicMeterFill.Parent as FrameworkElement)?.ActualWidth ?? 260;
+        if (trackWidth <= 0) trackWidth = 260;
+
+        MicMeterFill.Width = trackWidth * peak;
+        int pct = (int)Math.Round(peak * 100f);
+        MicMeterValueText.Text = $"{pct}%";
+
+        string brushKey = peak >= 0.88f ? "DangerBrush" : (peak >= 0.65f ? "WarningBrush" : "SuccessBrush");
+        MicMeterFill.SetResourceReference(Border.BackgroundProperty, brushKey);
+    }
+
+    private void CameraExpandButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isCameraExpanded = !_isCameraExpanded;
+        CameraBodyPanel.Visibility = _isCameraExpanded ? Visibility.Visible : Visibility.Collapsed;
+        CameraChevronIcon.Data = _isCameraExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+
+        if (!_isCameraExpanded)
+            StopCameraImmediate();
+    }
+
+    private void CameraSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingUi) return;
+        if (CameraSelector.SelectedItem is CameraChoice choice)
+        {
+            CameraHeaderSubtitle.Text = choice.Label;
+            _desk.Config.CameraId = choice.Id;
+            _desk.Save();
+            if (_isCameraStreaming || _isCameraStarting)
+                _ = StartCameraPreviewAsync();
+        }
+    }
+
+    private void CameraMirrorToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi) return;
+        bool mirror = CameraMirrorToggle.IsChecked == true;
+        _desk.Config.Mirror = mirror;
+        CameraMirrorTransform.ScaleX = mirror ? -1 : 1;
+        _desk.Save();
+    }
+
+    private void CameraStartStopButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isCameraStreaming || _isCameraStarting)
+        {
+            StopCameraImmediate();
+        }
+        else
+        {
+            _ = StartCameraPreviewAsync();
+        }
+    }
+
+    private void CameraLargerViewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedId = (CameraSelector.SelectedItem as CameraChoice)?.Id;
+        bool wasStreaming = _isCameraStreaming || _isCameraStarting;
+        Dismiss();
+        _openLargerCamera(selectedId, wasStreaming);
+    }
+
+    private void CameraSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        UiHelpers.OpenWindowsSettings("ms-settings:camera", _notify);
+    }
+
+    private void BluetoothSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        UiHelpers.OpenWindowsSettings("ms-settings:bluetooth", _notify);
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        LastDeactivatedUtc = DateTime.UtcNow;
+        Dismiss();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Dismiss();
+        }
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        StopMicMeterImmediate();
+        StopCameraImmediate();
+        if (!_allowRealClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+}

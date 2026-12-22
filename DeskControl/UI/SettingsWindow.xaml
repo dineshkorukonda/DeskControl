@@ -1,0 +1,513 @@
+<Window x:Class="DeskControl.UI.SettingsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeskControl — Settings"
+        Width="820"
+        Height="610"
+        MinWidth="700"
+        MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="16,16,16,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="188"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Navigation Rail -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="10"
+                    Margin="0,0,14,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="6,4,6,14">
+                        <TextBlock Text="DeskControl" Style="{StaticResource TitleTextStyle}" FontSize="16"/>
+                        <TextBlock Text="Preferences &amp; Profiles" Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Bottom" Margin="2,8,2,2">
+                        <Button Style="{StaticResource FluentButtonStyle}"
+                                HorizontalContentAlignment="Left"
+                                Content="Bluetooth Settings"
+                                Margin="0,0,0,6"
+                                Click="OpenBluetoothSettings_Click"/>
+                        <Button Style="{StaticResource FluentButtonStyle}"
+                                HorizontalContentAlignment="Left"
+                                Content="Refresh Devices"
+                                Click="RefreshDevices_Click"/>
+                    </StackPanel>
+
+                    <StackPanel x:Name="NavStack">
+                        <RadioButton x:Name="NavGeneral" Style="{StaticResource FluentNavRadioButtonStyle}" Content="General" GroupName="SettingsNav" IsChecked="True" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="NavProfiles" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Profiles" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="NavDevices" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Devices &amp; Aliases" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="NavDiagnostics" Style="{StaticResource FluentNavRadioButtonStyle}" Content="Diagnostics &amp; About" GroupName="SettingsNav" Checked="Nav_Checked"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Content Area -->
+            <Border Grid.Column="1"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="18">
+                <Grid>
+                    <!-- TAB 1: GENERAL -->
+                    <ScrollViewer x:Name="GeneralPanel"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Text="General" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock Text="Appearance, startup behavior, camera defaults, and hardware polling." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,16"/>
+
+                            <!-- Appearance -->
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Appearance &amp; Window" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="180"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="Theme" FontWeight="Medium" FontSize="13"/>
+                                            <TextBlock Text="Choose Dark, Light, or follow your Windows app theme." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="ThemeCombo"
+                                                  Grid.Column="1"
+                                                  Style="{StaticResource FluentComboBoxStyle}"
+                                                  VerticalAlignment="Center"
+                                                  SelectionChanged="ThemeCombo_SelectionChanged">
+                                            <ComboBoxItem Content="Dark" Tag="Dark"/>
+                                            <ComboBoxItem Content="Light" Tag="Light"/>
+                                            <ComboBoxItem Content="System" Tag="System"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <CheckBox x:Name="TopmostCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Keep tray flyout always on top"
+                                              Margin="0,0,0,10"
+                                              Checked="GeneralToggle_Changed"
+                                              Unchecked="GeneralToggle_Changed"/>
+
+                                    <CheckBox x:Name="StartupCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Launch DeskControl on Windows startup"
+                                              Checked="GeneralToggle_Changed"
+                                              Unchecked="GeneralToggle_Changed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Camera Defaults -->
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Camera Defaults" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+                                    <CheckBox x:Name="MirrorCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Mirror camera preview horizontally"
+                                              Margin="0,0,0,10"
+                                              Checked="GeneralToggle_Changed"
+                                              Unchecked="GeneralToggle_Changed"/>
+                                    <CheckBox x:Name="PreferExternalCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Prefer external camera when available"
+                                              Margin="0,0,0,12"
+                                              Checked="GeneralToggle_Changed"
+                                              Unchecked="GeneralToggle_Changed"/>
+
+                                    <TextBlock Text="Default Camera" FontSize="12.5" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="DefaultCameraCombo"
+                                              Style="{StaticResource FluentComboBoxStyle}"
+                                              SelectionChanged="DefaultCameraCombo_SelectionChanged"/>
+                                    <Expander Header="Advanced: Custom Camera ID"
+                                              Margin="0,8,0,0"
+                                              FontSize="11.5"
+                                              Foreground="{DynamicResource TextSecondaryBrush}">
+                                        <TextBox x:Name="DefaultCameraIdBox"
+                                                 Margin="0,6,0,0"
+                                                 Style="{StaticResource FluentTextBoxStyle}"
+                                                 ToolTip="Optional Camera ID override (leave empty for automatic selection)"
+                                                 LostFocus="DefaultCameraIdBox_Commit"
+                                                 KeyDown="CommitOnEnter_KeyDown"/>
+                                    </Expander>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Monitoring & Battery -->
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="Devices &amp; Battery Alerts" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,10"/>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="68"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Low battery threshold (%)" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="Highlight peripherals at or below this battery level." Style="{StaticResource MutedTextStyle}"/>
+                                        </StackPanel>
+                                        <Slider x:Name="LowBatterySlider"
+                                                Grid.Column="1"
+                                                Style="{StaticResource FluentSliderStyle}"
+                                                Minimum="5"
+                                                Maximum="80"
+                                                VerticalAlignment="Center"
+                                                Margin="10,0"
+                                                PreviewMouseUp="SliderDrag_Commit"
+                                                LostMouseCapture="SliderDrag_Commit"
+                                                ValueChanged="LowBatterySlider_ValueChanged"/>
+                                        <TextBox x:Name="LowBatteryBox"
+                                                 Grid.Column="2"
+                                                 Style="{StaticResource FluentTextBoxStyle}"
+                                                 HorizontalContentAlignment="Center"
+                                                 LostFocus="LowBatteryBox_Commit"
+                                                 KeyDown="CommitOnEnter_KeyDown"/>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="68"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Refresh interval (minutes)" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="Periodic device discovery cadence." Style="{StaticResource MutedTextStyle}"/>
+                                        </StackPanel>
+                                        <Slider x:Name="RefreshMinutesSlider"
+                                                Grid.Column="1"
+                                                Style="{StaticResource FluentSliderStyle}"
+                                                Minimum="1"
+                                                Maximum="120"
+                                                VerticalAlignment="Center"
+                                                Margin="10,0"
+                                                PreviewMouseUp="SliderDrag_Commit"
+                                                LostMouseCapture="SliderDrag_Commit"
+                                                ValueChanged="RefreshMinutesSlider_ValueChanged"/>
+                                        <TextBox x:Name="RefreshMinutesBox"
+                                                 Grid.Column="2"
+                                                 Style="{StaticResource FluentTextBoxStyle}"
+                                                 HorizontalContentAlignment="Center"
+                                                 LostFocus="RefreshMinutesBox_Commit"
+                                                 KeyDown="CommitOnEnter_KeyDown"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- TAB 2: PROFILES -->
+                    <Grid x:Name="ProfilesPanel" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Profile List -->
+                        <DockPanel Grid.Column="0" Margin="0,0,14,0">
+                            <TextBlock DockPanel.Dock="Top" Text="Profiles" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock DockPanel.Dock="Top" Text="One-click presets" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,10"/>
+
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Add" Padding="10,5" Margin="0,0,6,0" Click="AddProfile_Click"/>
+                                <Button x:Name="RemoveProfileButton" Style="{StaticResource FluentButtonStyle}" Content="Remove" Padding="10,5" Click="RemoveProfile_Click"/>
+                            </StackPanel>
+
+                            <ListBox x:Name="ProfileListBox"
+                                     Background="{DynamicResource CardElevatedBrush}"
+                                     BorderBrush="{DynamicResource CardBorderBrush}"
+                                     BorderThickness="1"
+                                     Padding="4"
+                                     SelectionChanged="ProfileListBox_SelectionChanged">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                        <Setter Property="Padding" Value="10,8"/>
+                                        <Setter Property="Margin" Value="0,1"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                        </DockPanel>
+
+                        <!-- Profile Editor -->
+                        <ScrollViewer Grid.Column="1" Style="{StaticResource FluentScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+                            <Border x:Name="ProfileEditorCard"
+                                    Background="{DynamicResource CardElevatedBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Profile Configuration" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1"
+                                                Style="{StaticResource FluentAccentButtonStyle}"
+                                                Content="Apply Now"
+                                                Padding="12,5"
+                                                Click="ApplySelectedProfile_Click"/>
+                                    </Grid>
+
+                                    <TextBlock Text="Name" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="ProfileNameBox"
+                                             Style="{StaticResource FluentTextBoxStyle}"
+                                             Margin="0,0,0,10"
+                                             LostFocus="ProfileField_Commit"
+                                             KeyDown="CommitOnEnter_KeyDown"/>
+
+                                    <TextBlock Text="Output Device" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="ProfileOutputCombo"
+                                              Style="{StaticResource FluentComboBoxStyle}"
+                                              Margin="0,0,0,10"
+                                              SelectionChanged="ProfileOutputCombo_SelectionChanged"/>
+
+                                    <TextBlock Text="Input Device" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="ProfileInputCombo"
+                                              Style="{StaticResource FluentComboBoxStyle}"
+                                              Margin="0,0,0,10"
+                                              SelectionChanged="ProfileInputCombo_SelectionChanged"/>
+
+                                    <TextBlock Text="Camera" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="ProfileCameraCombo"
+                                              Style="{StaticResource FluentComboBoxStyle}"
+                                              Margin="0,0,0,6"
+                                              SelectionChanged="ProfileCameraCombo_SelectionChanged"/>
+
+                                    <TextBlock x:Name="ProfileMatchingHintText"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,8"/>
+
+                                    <Expander Header="Advanced: Edit raw device IDs"
+                                              Margin="0,0,0,12"
+                                              FontSize="11.5"
+                                              Foreground="{DynamicResource TextSecondaryBrush}">
+                                        <StackPanel Margin="0,8,0,0">
+                                            <TextBlock Text="Output ID" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="ProfileOutputIdBox"
+                                                     Style="{StaticResource FluentTextBoxStyle}"
+                                                     Margin="0,0,0,8"
+                                                     LostFocus="ProfileField_Commit"
+                                                     KeyDown="CommitOnEnter_KeyDown"/>
+                                            <TextBlock Text="Input ID" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="ProfileInputIdBox"
+                                                     Style="{StaticResource FluentTextBoxStyle}"
+                                                     Margin="0,0,0,8"
+                                                     LostFocus="ProfileField_Commit"
+                                                     KeyDown="CommitOnEnter_KeyDown"/>
+                                            <TextBlock Text="Camera ID" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="ProfileCameraIdBox"
+                                                     Style="{StaticResource FluentTextBoxStyle}"
+                                                     LostFocus="ProfileField_Commit"
+                                                     KeyDown="CommitOnEnter_KeyDown"/>
+                                        </StackPanel>
+                                    </Expander>
+
+                                    <!-- Volume Preset -->
+                                    <CheckBox x:Name="ProfileVolumeEnableCheck"
+                                              Style="{StaticResource FluentToggleSwitchStyle}"
+                                              Content="Set output volume preset on apply"
+                                              Margin="0,0,0,8"
+                                              Checked="ProfileVolumeEnable_Changed"
+                                              Unchecked="ProfileVolumeEnable_Changed"/>
+
+                                    <StackPanel x:Name="ProfileVolumeControls" Margin="0,0,0,12">
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="62"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Slider x:Name="ProfileVolumeSlider"
+                                                    Style="{StaticResource FluentSliderStyle}"
+                                                    Minimum="0"
+                                                    Maximum="100"
+                                                    VerticalAlignment="Center"
+                                                    PreviewMouseUp="SliderDrag_Commit"
+                                                    LostMouseCapture="SliderDrag_Commit"
+                                                    ValueChanged="ProfileVolumeSlider_ValueChanged"/>
+                                            <TextBox x:Name="ProfileVolumeBox"
+                                                     Grid.Column="1"
+                                                     Margin="8,0,0,0"
+                                                     Style="{StaticResource FluentTextBoxStyle}"
+                                                     HorizontalContentAlignment="Center"
+                                                     LostFocus="ProfileField_Commit"
+                                                     KeyDown="CommitOnEnter_KeyDown"/>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Quick presets:" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <Button Style="{StaticResource FluentButtonStyle}" Content="0%" Padding="8,3" Margin="0,0,4,0" Tag="0" Click="ProfileVolumePreset_Click"/>
+                                            <Button Style="{StaticResource FluentButtonStyle}" Content="25%" Padding="8,3" Margin="0,0,4,0" Tag="25" Click="ProfileVolumePreset_Click"/>
+                                            <Button Style="{StaticResource FluentButtonStyle}" Content="50%" Padding="8,3" Margin="0,0,4,0" Tag="50" Click="ProfileVolumePreset_Click"/>
+                                            <Button Style="{StaticResource FluentButtonStyle}" Content="75%" Padding="8,3" Margin="0,0,4,0" Tag="75" Click="ProfileVolumePreset_Click"/>
+                                            <Button Style="{StaticResource FluentButtonStyle}" Content="100%" Padding="8,3" Tag="100" Click="ProfileVolumePreset_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Shortcut -->
+                                    <TextBlock Text="Global Shortcut (e.g. Ctrl+Alt+W)" FontSize="12" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ProfileShortcutBox"
+                                                 Style="{StaticResource FluentTextBoxStyle}"
+                                                 ToolTip="Press a key combination like Ctrl+Alt+W or type it directly"
+                                                 PreviewKeyDown="ProfileShortcutBox_PreviewKeyDown"
+                                                 LostFocus="ProfileField_Commit"/>
+                                        <Button Grid.Column="1"
+                                                Style="{StaticResource FluentButtonStyle}"
+                                                Content="Clear"
+                                                Margin="8,0,0,0"
+                                                Padding="10,5"
+                                                Click="ClearShortcut_Click"/>
+                                    </Grid>
+                                    <TextBlock Text="Tip: Click the shortcut field and press Ctrl+Alt+W (or Ctrl+Shift+1) to capture, or type directly."
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- TAB 3: DEVICES & ALIASES -->
+                    <DockPanel x:Name="DevicesPanel" Visibility="Collapsed">
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <TextBlock Text="Devices &amp; Aliases" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock Text="Customize display names, pin favorites to the top, or hide unused devices." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,10"/>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="150"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="DeviceSearchBox"
+                                             Style="{StaticResource FluentTextBoxStyle}"
+                                             TextChanged="DeviceFilter_Changed"
+                                             ToolTip="Filter devices by name, ID, or type"/>
+                                    <TextBlock x:Name="DeviceSearchPlaceholder"
+                                               Text="Filter devices by name, ID, or type..."
+                                               IsHitTestVisible="False"
+                                               VerticalAlignment="Center"
+                                               Margin="11,0,0,0"
+                                               Style="{StaticResource MutedTextStyle}"/>
+                                </Grid>
+                                <ComboBox x:Name="DeviceFilterCombo"
+                                          Grid.Column="1"
+                                          Margin="8,0,0,0"
+                                          Style="{StaticResource FluentComboBoxStyle}"
+                                          SelectionChanged="DeviceFilter_Changed">
+                                    <ComboBoxItem Content="All Devices" Tag="All" IsSelected="True"/>
+                                    <ComboBoxItem Content="Audio" Tag="Audio"/>
+                                    <ComboBoxItem Content="Cameras" Tag="Camera"/>
+                                    <ComboBoxItem Content="Peripherals" Tag="Peripheral"/>
+                                    <ComboBoxItem Content="Pinned Only" Tag="Pinned"/>
+                                    <ComboBoxItem Content="Hidden Only" Tag="Hidden"/>
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+
+                        <ScrollViewer Style="{StaticResource FluentScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="DevicesListStack" Margin="0,0,8,0"/>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- TAB 4: DIAGNOSTICS & ABOUT -->
+                    <ScrollViewer x:Name="DiagnosticsPanel"
+                                  Visibility="Collapsed"
+                                  Style="{StaticResource FluentScrollViewerStyle}"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Text="Diagnostics &amp; About" Style="{StaticResource TitleTextStyle}" FontSize="18" Margin="0,0,0,4"/>
+                            <TextBlock Text="Runtime details, monitor DPI layout, and active device counts." Style="{StaticResource MutedTextStyle}" Margin="0,0,0,14"/>
+
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Application" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="AboutText" FontSize="12.5" TextWrapping="Wrap" LineHeight="20"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource CardElevatedBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Hardware &amp; Display Snapshot" Style="{StaticResource SectionLabelStyle}" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="DiagnosticsText" FontFamily="Consolas, Segoe UI" FontSize="12" TextWrapping="Wrap" LineHeight="19"/>
+                                </StackPanel>
+                            </Border>
+
+                            <WrapPanel>
+                                <Button Style="{StaticResource FluentAccentButtonStyle}" Content="Copy Diagnostics" Padding="12,6" Margin="0,0,8,8" Click="CopyDiagnostics_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Refresh Hardware" Padding="12,6" Margin="0,0,8,8" Click="RefreshDevices_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Bluetooth Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenBluetoothSettings_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Sound Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenSoundSettings_Click"/>
+                                <Button Style="{StaticResource FluentButtonStyle}" Content="Camera Settings" Padding="12,6" Margin="0,0,8,8" Click="OpenCameraSettings_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Bottom Action Bar -->
+        <Grid Grid.Row="1" Margin="18,0,18,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="SaveStatusText"
+                       Style="{StaticResource MutedTextStyle}"
+                       VerticalAlignment="Center"
+                       Text="Changes are saved automatically."/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Style="{StaticResource FluentButtonStyle}"
+                        Content="Save"
+                        Padding="14,6"
+                        Margin="0,0,8,0"
+                        Click="SaveNow_Click"/>
+                <Button Style="{StaticResource FluentAccentButtonStyle}"
+                        Content="Done"
+                        Padding="16,6"
+                        Click="Done_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

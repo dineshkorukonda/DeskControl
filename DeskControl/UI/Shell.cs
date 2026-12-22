@@ -1,0 +1,249 @@
+using System.Windows;
+using System.Windows.Threading;
+using DeskControl.UI;
+using Microsoft.Win32;
+
+namespace DeskControl;
+
+public sealed class Shell : IDisposable
+{
+    private readonly IDesk _desk;
+    private readonly Action _exit;
+    private readonly Dispatcher _dispatcher;
+
+    private FlyoutWindow? _flyout;
+    private TrayController? _tray;
+    private SettingsWindow? _settingsWindow;
+    private CameraPreviewWindow? _cameraWindow;
+
+    private string? _lastNotification;
+    private DateTime _lastNotificationUtc = DateTime.MinValue;
+    private int _disposed;
+
+    public Shell(IDesk desk, Action exit)
+    {
+        ArgumentNullException.ThrowIfNull(desk);
+        ArgumentNullException.ThrowIfNull(exit);
+
+        _desk = desk;
+        _exit = exit;
+        _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+
+        _desk.Changed += OnDeskChanged;
+        _desk.Message += OnDeskMessage;
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+        if (_dispatcher.CheckAccess())
+            InitializeUi();
+        else
+            _dispatcher.Invoke(InitializeUi);
+    }
+
+    private void InitializeUi()
+    {
+        _flyout = new FlyoutWindow(
+            _desk,
+            OpenSettingsWindow,
+            OpenLargerCameraWindow,
+            Notify,
+            _exit);
+
+        _tray = new TrayController(
+            _desk,
+            _flyout,
+            Open,
+            OpenSettingsWindow,
+            _exit);
+    }
+
+    public void Open()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_dispatcher.CheckAccess())
+        {
+            _flyout?.OpenFlyout();
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(Open);
+        }
+    }
+
+    public void Notify(string message)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || string.IsNullOrWhiteSpace(message))
+            return;
+
+        if (_dispatcher.CheckAccess())
+        {
+            ShowNotificationCore(message);
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(() => ShowNotificationCore(message));
+        }
+    }
+
+    private void ShowNotificationCore(string message)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        var now = DateTime.UtcNow;
+        if (string.Equals(_lastNotification, message, StringComparison.Ordinal) &&
+            (now - _lastNotificationUtc).TotalMilliseconds < 350)
+        {
+            return;
+        }
+
+        _lastNotification = message;
+        _lastNotificationUtc = now;
+
+        _tray?.ShowNotification(message);
+        if (_flyout is { IsVisible: true })
+            _flyout.ShowToast(message);
+    }
+
+    private void OpenSettingsWindow()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.ReloadAll();
+            if (_settingsWindow.WindowState == WindowState.Minimized)
+                _settingsWindow.WindowState = WindowState.Normal;
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(
+            _desk,
+            onConfigSaved: () =>
+            {
+                _flyout?.RefreshAll();
+                _cameraWindow?.RefreshCameras();
+            },
+            onThemeChanged: ApplyThemeAll,
+            notify: Notify);
+
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private void OpenLargerCameraWindow(string? cameraId, bool startImmediately)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        _flyout?.StopCameraImmediate();
+
+        if (_cameraWindow is { IsLoaded: true })
+        {
+            if (_cameraWindow.WindowState == WindowState.Minimized)
+                _cameraWindow.WindowState = WindowState.Normal;
+            _cameraWindow.Activate();
+            _cameraWindow.SelectCamera(cameraId, startImmediately);
+            return;
+        }
+
+        _cameraWindow = new CameraPreviewWindow(
+            _desk,
+            Notify,
+            onWillStartCamera: () => _flyout?.StopCameraImmediate());
+
+        _cameraWindow.Closed += (_, _) => _cameraWindow = null;
+        _cameraWindow.Show();
+        _cameraWindow.Activate();
+        _cameraWindow.SelectCamera(cameraId, startImmediately);
+    }
+
+    private void ApplyThemeAll()
+    {
+        bool isDark = ThemeManager.ResolveIsDark(_desk.Config.Theme);
+        _flyout?.ApplyTheme(isDark);
+        _settingsWindow?.ApplyTheme(isDark);
+        _cameraWindow?.ApplyTheme(isDark);
+        _tray?.ApplyTheme(isDark);
+    }
+
+    private void OnDeskChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+
+        if (_dispatcher.CheckAccess())
+        {
+            RefreshAllWindows();
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(RefreshAllWindows);
+        }
+    }
+
+    private void RefreshAllWindows()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _flyout?.RefreshAll();
+        _cameraWindow?.RefreshCameras();
+        if (_settingsWindow is { IsLoaded: true })
+            _settingsWindow.RefreshLiveHardwareLists();
+    }
+
+    private void OnDeskMessage(string message)
+    {
+        Notify(message);
+    }
+
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color)
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                _tray?.RefreshTrayIcon();
+                if (string.Equals(_desk.Config.Theme, "System", StringComparison.OrdinalIgnoreCase))
+                    ApplyThemeAll();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        _desk.Changed -= OnDeskChanged;
+        _desk.Message -= OnDeskMessage;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+
+        if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+            return;
+
+        if (_dispatcher.CheckAccess())
+            DisposeUiCore();
+        else
+            _dispatcher.Invoke(DisposeUiCore);
+    }
+
+    private void DisposeUiCore()
+    {
+        try { _desk.StopMeter(); } catch { }
+        try { _desk.Stop(); } catch { }
+
+        _cameraWindow?.StopPreviewImmediate();
+        _cameraWindow?.Close();
+        _cameraWindow = null;
+
+        _settingsWindow?.Close();
+        _settingsWindow = null;
+
+        _flyout?.ForceClose();
+        _flyout = null;
+
+        _tray?.Dispose();
+        _tray = null;
+    }
+}
