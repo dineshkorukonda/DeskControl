@@ -18,7 +18,9 @@ Download the win-x64 ZIP from [Releases](https://github.com/dineshkorukonda/Desk
 
 Open **Settings → Workspaces** and enable DeskSpaces. It starts off so installing the app leaves your windows in place. The primary display starts with Reference and Communication. The second gets Development, Testing and Utilities. These names follow monitor identity after setup.
 
-Press **Ctrl+Alt+Space** or right-click the tray icon and choose **Workspace Overview**. Drag a window to another workspace or display. Pin it to keep it on that monitor across all its workspaces. Click a workspace to switch. Escape dismisses the overview. Closing a workspace moves its windows into the remaining active workspace.
+Press **Ctrl+Alt+Space** or right-click the tray icon and choose **Workspace Overview**. Drag a window to another workspace or display. Pin it to keep it on that monitor across all its workspaces. Click a workspace to switch and dismiss the overview. Click a window card to restore that specific window and request focus. Escape dismisses the overview. Closing a workspace moves its windows into the remaining active workspace.
+
+DeskSpaces works inside the current Windows desktop. If you have several desktops in Win+Tab, open the overview on the one containing your apps. The same workspace names are shared across native desktops. Empty spaces start blank. For example, drag a browser window from Development to Testing, then click Testing to bring it back. You can also switch to an empty space and open a new window there.
 
 | Action | Default shortcut |
 | --- | --- |

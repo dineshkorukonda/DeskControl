@@ -1,3 +1,10 @@
+# Verification for 0.4.1
+
+- On the two-display Windows 11 workstation, the previous release could bring back an overview on another native desktop. Clicking a card selected the workspace without requesting focus for that card. The updated overview closes on selection and checks the chosen window's identity before restoring it.
+- Windows input and UI Automation checks exercised opening the overview, clicking Testing, restoring a named test window and verifying its foreground handle, and dragging it between workspaces and physical monitors. The maximized Edge window returned to its original state. A shortcut test with the overview open also passed. A repeat was interrupted by a native desktop change. Recovery was checked afterward.
+- All nine settings sections were selected through Windows UI Automation. Read-only hardware scans detected the Echo Dot, laptop audio, one camera, the receiver and both external displays. The disconnected EarPods prevented Meeting activation. The receiver supplied no battery percentage. Both taskbars reported XAML with Windows transparency on. Custom effects remain unavailable.
+- Automated coverage includes a WPF card click with an intervening refresh, denied focus, user-minimized windows, fallback focus, crash recovery and display changes. Live audio rerouting, camera and microphone capture, physical mouse buttons, dock removal, suspend and Explorer restart were excluded.
+
 # Verification for 0.4.0
 
 - Windows 11 build 26300.10253. The Release suite with DESKCONTROL_SCAN_TEST enabled passed 40 tests. Live audio route switching was skipped to preserve the current defaults.
