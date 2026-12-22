@@ -13,7 +13,12 @@ dotnet test DeskControl.slnx -c Release
 if ($LASTEXITCODE) { throw "Tests failed" }
 dotnet publish DeskControl/DeskControl.csproj -c Release -r win-x64 --self-contained true -p:Version=$Version -p:DebugType=None -o $target
 if ($LASTEXITCODE) { throw "Publish failed" }
-Copy-Item -LiteralPath README.md,LICENSE,THIRD-PARTY-NOTICES.txt,LIMITATIONS.md,ARCHITECTURE.md,VERIFICATION.md -Destination $target
+Copy-Item -LiteralPath README.md,CONTRIBUTING.md,SECURITY.md,LICENSE,THIRD-PARTY-NOTICES.txt,LIMITATIONS.md,ARCHITECTURE.md,VERIFICATION.md -Destination $target
+foreach ($doc in 'docs/panel.png','DeskControl/Style/README.md','DeskControl/Discovery/README.md') {
+    $directory = Join-Path $target (Split-Path $doc -Parent)
+    [void][IO.Directory]::CreateDirectory($directory)
+    Copy-Item -LiteralPath $doc -Destination $directory
+}
 & "$PSScriptRoot/tools/PrepareDeskStyle.ps1" -OutputFolder $target
 $runtime = (Get-Content "$target/DeskControl.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks[0].version
 $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME ".nuget/packages" }

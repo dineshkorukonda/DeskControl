@@ -4,3 +4,18 @@
 artifacts/
 *.user
 *.log
+
+# Local configuration, diagnostics and signing material
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.dmp
+*.bak
+TestResults/
+settings.json
+settings.json.invalid
+modules.json
+workspaces.json

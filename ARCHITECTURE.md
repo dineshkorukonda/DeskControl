@@ -27,4 +27,4 @@ Discovery groups PnP nodes by container ID and combines paired Bluetooth endpoin
 
 ## Maintenance
 
-Keep native identifiers and crash logs out of commits. Hotplug and permission behavior vary by driver. Run hardware checks on a real Windows desktop before releasing. Build instructions and opt-in test commands are in [README](README.md).
+Keep native identifiers and crash logs out of commits. Hotplug and permission behavior vary by driver. Run hardware checks on a real Windows desktop before releasing. See the [build instructions](README.md#build-from-source) and [opt-in hardware tests](CONTRIBUTING.md#verification).
