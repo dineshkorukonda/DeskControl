@@ -25,6 +25,8 @@ Preview enumerates video interfaces using WinRT. Starting validates the selected
 
 Discovery groups PnP nodes by container ID and combines paired Bluetooth endpoints with connected status, Ethernet adapters and active Core Audio render IDs. BatteryReader first tries Windows properties, then a connected BLE Battery Service or standard HID report. New vendor readers can be inserted after the standard sources in BatteryReader.EnrichAsync. Preserve null for an unknown reading and never associate a disconnected Bluetooth charge with a USB receiver. See [receiver investigation](DeskControl/Discovery/README.md).
 
+SystemMonitor samples CPU, memory, disk, network, battery, uptime and top processes only while the tray panel is open and visible. Process readings use a single NtQuerySystemInformation call without opening process handles, so a standard user sees all processes and private working sets.
+
 ## Maintenance
 
 Keep native identifiers and crash logs out of commits. Hotplug and permission behavior vary by driver. Run hardware checks on a real Windows desktop before releasing. See the [build instructions](README.md#build-from-source) and [opt-in hardware tests](CONTRIBUTING.md#verification).

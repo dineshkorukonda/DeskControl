@@ -11,6 +11,7 @@ Manage speakers, microphones, camera previews and connected devices from the Win
 - **Audio** — Switch Windows playback and recording defaults, adjust volume or input gain, mute devices and check microphone levels.
 - **Camera** — Check framing in a mirrored or larger local preview. The camera starts only when you request it.
 - **Devices** — Inspect USB, Bluetooth, displays and Ethernet. Rename, hide or pin devices and get low-battery alerts when supported.
+- **System** — Monitor CPU, memory, system drive space, network throughput, battery, uptime and top consuming apps while the panel is open.
 - **Profiles** — Save device assignments, volume levels and optional keyboard shortcuts.
 - **Taskbar** — Choose a transparent, tinted, blurred or solid native Windows taskbar on compatible builds.
 
