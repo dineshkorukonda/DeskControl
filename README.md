@@ -33,7 +33,7 @@ To start quietly at sign-in, enable **Settings → General → Launch DeskContro
 Download the matching `.zip.sha256` file into the same folder as the ZIP. In PowerShell, replace the example version with the one you downloaded.
 
 ```powershell
-$zip = 'DeskControl-0.6.1-win-x64.zip'
+$zip = 'DeskControl-0.7.0-win-x64.zip'
 $expected = (Get-Content "$zip.sha256" -Raw).Split(' ')[0]
 (Get-FileHash $zip -Algorithm SHA256).Hash -eq $expected
 ```

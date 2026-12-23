@@ -1,3 +1,9 @@
+# Verification for 0.7.0
+
+- One live reading of the System sampler on Windows 11 closely matched Windows' own values for memory used, system disk free space and battery, and listed the same top three processes by memory. The final build then hid Memory Compression from the app lists. CPU and network values were not compared with another tool.
+- In the installed app, Windows UI Automation read the collapsed System header twice, two seconds apart, and saw the CPU value change. The expanded card was inspected only in dark and light renders with sample data.
+- Panel tests use a fake monitor to check that sampling starts only when the panel is shown and stops on dismissal, minimize and when Core is disabled. The opt-in hardware tests were not run.
+
 # Verification for 0.6.1
 
 - Windows UI Automation invoked the visible notification icon to open and dismiss the panel. The panel and Settings had an owner and no WS_EX_APPWINDOW flag. Repeated tray toggles, minimize and close left no visible DeskControl windows. Settings and module preference file hashes were unchanged.
