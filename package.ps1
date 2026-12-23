@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string] $Version = "0.6.1")
+param([string] $Version = "0.7.0")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected a numeric release version" }
