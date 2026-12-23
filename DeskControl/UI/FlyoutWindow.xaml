@@ -631,7 +631,8 @@
                             BorderBrush="{DynamicResource CardBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="10"
-                            Padding="12,10">
+                            Padding="12,10"
+                            Margin="0,0,0,10">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -684,6 +685,238 @@
 
                             <StackPanel x:Name="PeripheralsBodyPanel" Visibility="Collapsed" Margin="0,10,0,0">
                                 <StackPanel x:Name="DevicesStack"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- System (Collapsed by default) -->
+                    <Border x:Name="SystemCard"
+                            Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12,10">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Button Style="{StaticResource FluentGhostButtonStyle}"
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="2,3"
+                                        Click="SystemExpandButton_Click">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Width="14" Height="14" Stretch="Uniform"
+                                                  Stroke="{DynamicResource TextSecondaryBrush}"
+                                                  StrokeThickness="1.7"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  Margin="0,0,9,0"
+                                                  Data="M 3 12 L 7.5 12 L 10 5.5 L 14 18.5 L 16.5 12 L 21 12"/>
+                                            <TextBlock Text="System" Style="{StaticResource SectionLabelStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="SystemSummaryText"
+                                                   Grid.Column="1"
+                                                   HorizontalAlignment="Right"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   FontSize="11.5"
+                                                   Margin="10,0,6,0"
+                                                   Text="CPU —   RAM —"
+                                                   VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Button>
+
+                                <Button x:Name="SystemExpandButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource FluentGhostButtonStyle}"
+                                        Width="28" Height="28"
+                                        AutomationProperties.Name="Toggle system section"
+                                        ToolTip="Expand / collapse system"
+                                        Click="SystemExpandButton_Click">
+                                    <Path x:Name="SystemChevronIcon"
+                                          Width="11" Height="11" Stretch="Uniform"
+                                          Stroke="{DynamicResource TextMutedBrush}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Data="M 6 9 L 12 15 L 18 9"/>
+                                </Button>
+                            </Grid>
+
+                            <StackPanel x:Name="SystemBodyPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                                <!-- Bars: CPU, Memory, Disk -->
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="88"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="20"/>
+                                        <RowDefinition Height="20"/>
+                                        <RowDefinition Height="20"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="CPU" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Border Grid.Row="0" Grid.Column="1" Height="6" Margin="6,0,10,0" CornerRadius="3" Background="{DynamicResource SliderTrackBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="SystemCpuFillCol" Width="0*"/>
+                                                <ColumnDefinition x:Name="SystemCpuRestCol" Width="1*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="SystemCpuBarFill" Grid.Column="0" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="SystemCpuText" Grid.Row="0" Grid.Column="2" HorizontalAlignment="Right" TextAlignment="Right" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Memory" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Border Grid.Row="1" Grid.Column="1" Height="6" Margin="6,0,10,0" CornerRadius="3" Background="{DynamicResource SliderTrackBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="SystemMemoryFillCol" Width="0*"/>
+                                                <ColumnDefinition x:Name="SystemMemoryRestCol" Width="1*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="SystemMemoryBarFill" Grid.Column="0" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="SystemMemoryText" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" TextAlignment="Right" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+
+                                    <TextBlock x:Name="SystemDiskLabel" Grid.Row="2" Grid.Column="0" Text="Disk" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Border Grid.Row="2" Grid.Column="1" Height="6" Margin="6,0,10,0" CornerRadius="3" Background="{DynamicResource SliderTrackBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="SystemDiskFillCol" Width="0*"/>
+                                                <ColumnDefinition x:Name="SystemDiskRestCol" Width="1*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="SystemDiskBarFill" Grid.Column="0" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="SystemDiskText" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Right" TextAlignment="Right" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+                                </Grid>
+
+                                <!-- Network -->
+                                <Grid Margin="0,0,0,5" Height="18">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Network" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="down" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="SystemNetDownText" Width="64" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock Text="up" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="SystemNetUpText" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Battery & Uptime -->
+                                <Grid Margin="0,0,0,9" Height="18">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid x:Name="SystemBatteryPanel" Grid.Column="0" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="58"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Battery" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SystemBatteryText" Grid.Column="1" Margin="6,0,8,0" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+                                    </Grid>
+                                    <StackPanel x:Name="SystemUptimePanel" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemUptimeLabel" Text="Uptime" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="SystemUptimeText" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Text="—"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Top apps -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Background="{DynamicResource CardElevatedBrush}"
+                                            BorderBrush="{DynamicResource CardBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="9,7">
+                                        <StackPanel>
+                                            <TextBlock Text="Top apps by CPU" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                            <Grid Height="18">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="42"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopCpuName0" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—"/>
+                                                <TextBlock x:Name="TopCpuVal0" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid x:Name="TopCpuRow1" Height="18" Visibility="Hidden">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="42"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopCpuName1" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TopCpuVal1" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid x:Name="TopCpuRow2" Height="18" Visibility="Hidden">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="42"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopCpuName2" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TopCpuVal2" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Column="2"
+                                            Background="{DynamicResource CardElevatedBrush}"
+                                            BorderBrush="{DynamicResource CardBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="9,7">
+                                        <StackPanel>
+                                            <TextBlock Text="Top apps by memory" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                            <Grid Height="18">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="48"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopMemName0" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—"/>
+                                                <TextBlock x:Name="TopMemVal0" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid x:Name="TopMemRow1" Height="18" Visibility="Hidden">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="48"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopMemName1" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TopMemVal1" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Grid x:Name="TopMemRow2" Height="18" Visibility="Hidden">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="48"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="TopMemName2" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TopMemVal2" Grid.Column="1" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                             </StackPanel>
                         </StackPanel>
                     </Border>

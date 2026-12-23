@@ -15,3 +15,8 @@
 - Automatic presets use English product hints. Use explicit device assignments for localized, renamed or ambiguous endpoints. The camera preference is local and does not change Teams, Zoom, Meet or Windows defaults.
 - Camera enumeration cannot guarantee that privacy policy or another application will permit access. Preview requires a compatible color stream. Shared read-only mode can fail on exclusive drivers. The panel and larger window share one preview session.
 - The portable archive is unsigned and includes the desktop runtime. Keep its files together. When upgrading from 0.1.0 with sign-in launch enabled, run the new executable once to update the startup command before the next sign-in. Re-enable sign-in launch if the executable is moved. Settings are per Windows user.
+
+## System card
+
+- CPU load counts processor time, so it can read lower than Task Manager, which adjusts for clock speed. PCs with more than 64 logical processors may report only part of the load.
+- Network speed covers adapters with a default gateway. A direct cable link between two PCs is not counted. CPU temperature and fan speed are not shown because they usually need a driver or administrator rights.

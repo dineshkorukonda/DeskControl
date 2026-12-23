@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,12 +25,14 @@ internal sealed class FlyoutSessionState
     public bool ShowUnavailableInputs { get; set; }
     public bool IsCameraExpanded { get; set; }
     public bool IsPeripheralsExpanded { get; set; }
+    public bool IsSystemExpanded { get; set; }
     public HashSet<string> ExpandedDevices { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 internal partial class FlyoutWindow : Window
 {
     private readonly IDesk _desk;
+    private readonly ISystemMonitor _systemMonitor;
     private readonly Action _openSettings;
     private readonly Action<string?, bool> _openLargerCamera;
     private readonly Action<string> _notify;
@@ -40,6 +44,8 @@ internal partial class FlyoutWindow : Window
     private readonly DispatcherTimer _micTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly HashSet<string> _expandedDevices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TopAppRow[] _topCpuRows;
+    private readonly TopAppRow[] _topMemRows;
 
     private bool _isUpdatingUi;
     private bool _isDraggingOutput;
@@ -54,6 +60,10 @@ internal partial class FlyoutWindow : Window
     private bool _isCameraStarting;
     private bool _isCameraStreaming;
     private bool _isPeripheralsExpanded;
+    private bool _isSystemExpanded;
+    private CancellationTokenSource? _systemMonitorCts;
+    private Task? _systemMonitorTask;
+    private int _systemRunToken;
     private string? _activeCameraId;
     private int _cameraSessionToken;
     private BitmapSource? _pendingFrame;
@@ -70,6 +80,7 @@ internal partial class FlyoutWindow : Window
     private DateTime _toastExpiresUtc = DateTime.MinValue;
 
     private sealed record CameraChoice(string Id, string Label);
+    private sealed record TopAppRow(TextBlock NameText, TextBlock ValueText, Grid? Container);
 
     internal bool IsClosing => _isClosing;
     internal bool IsClosed => _isClosed;
@@ -84,9 +95,11 @@ internal partial class FlyoutWindow : Window
         Action exit,
         Action? onWillStartCamera = null,
         Action<DateTime>? onDeactivated = null,
-        FlyoutSessionState? sessionState = null)
+        FlyoutSessionState? sessionState = null,
+        ISystemMonitor? systemMonitor = null)
     {
         _desk = desk;
+        _systemMonitor = systemMonitor ?? new SystemMonitor();
         _openSettings = openSettings;
         _openLargerCamera = openLargerCamera;
         _notify = notify;
@@ -98,6 +111,18 @@ internal partial class FlyoutWindow : Window
         _isUpdatingUi = true;
         ThemeManager.EnsureStylesLoaded(Resources);
         InitializeComponent();
+        _topCpuRows =
+        [
+            new TopAppRow(TopCpuName0, TopCpuVal0, null),
+            new TopAppRow(TopCpuName1, TopCpuVal1, TopCpuRow1),
+            new TopAppRow(TopCpuName2, TopCpuVal2, TopCpuRow2)
+        ];
+        _topMemRows =
+        [
+            new TopAppRow(TopMemName0, TopMemVal0, null),
+            new TopAppRow(TopMemName1, TopMemVal1, TopMemRow1),
+            new TopAppRow(TopMemName2, TopMemVal2, TopMemRow2)
+        ];
         _isUpdatingUi = false;
 
         _micTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -110,6 +135,7 @@ internal partial class FlyoutWindow : Window
         _toastTimer.Tick += ToastTimer_Tick;
 
         SourceInitialized += OnSourceInitialized;
+        IsVisibleChanged += OnIsVisibleChanged;
         StateChanged += OnWindowStateChanged;
         SizeChanged += OnWindowSizeChanged;
         Deactivated += OnWindowDeactivated;
@@ -244,6 +270,7 @@ internal partial class FlyoutWindow : Window
         _toastTimer.Stop();
         StopMicMeterImmediate(updateUi);
         StopCameraImmediate(syncSelector: updateUi, updateUi: updateUi);
+        StopSystemMonitor();
     }
 
     public void ShowToast(string message)
@@ -333,6 +360,7 @@ internal partial class FlyoutWindow : Window
             AudioCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
             CameraCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
             PeripheralsCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
+            SystemCard.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
             RefreshHeaderButton.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
             BluetoothFooterButton.Visibility = coreEnabled ? Visibility.Visible : Visibility.Collapsed;
 
@@ -340,6 +368,7 @@ internal partial class FlyoutWindow : Window
             {
                 StopMicMeterImmediate();
                 StopCameraImmediate();
+                StopSystemMonitor();
                 return;
             }
 
@@ -348,6 +377,7 @@ internal partial class FlyoutWindow : Window
             SyncSectionExpandChrome();
             RefreshCameraControls();
             BuildPeripherals();
+            SyncSystemSampling();
         }
         finally
         {
@@ -361,6 +391,8 @@ internal partial class FlyoutWindow : Window
         CameraChevronIcon.Data = _isCameraExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
         PeripheralsBodyPanel.Visibility = _isPeripheralsExpanded ? Visibility.Visible : Visibility.Collapsed;
         PeripheralsChevronIcon.Data = _isPeripheralsExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
+        SystemBodyPanel.Visibility = _isSystemExpanded ? Visibility.Visible : Visibility.Collapsed;
+        SystemChevronIcon.Data = _isSystemExpanded ? UiHelpers.Icons.ChevronUp : UiHelpers.Icons.ChevronDown;
     }
 
     private void RestoreSessionState()
@@ -375,6 +407,7 @@ internal partial class FlyoutWindow : Window
         _showUnavailableInputs = _session.ShowUnavailableInputs;
         _isCameraExpanded = _session.IsCameraExpanded;
         _isPeripheralsExpanded = _session.IsPeripheralsExpanded;
+        _isSystemExpanded = _session.IsSystemExpanded;
 
         _expandedDevices.Clear();
         foreach (var id in _session.ExpandedDevices)
@@ -396,6 +429,7 @@ internal partial class FlyoutWindow : Window
         _session.ShowUnavailableInputs = _showUnavailableInputs;
         _session.IsCameraExpanded = _isCameraExpanded;
         _session.IsPeripheralsExpanded = _isPeripheralsExpanded;
+        _session.IsSystemExpanded = _isSystemExpanded;
 
         _session.ExpandedDevices.Clear();
         foreach (var id in _expandedDevices)
@@ -1636,6 +1670,220 @@ internal partial class FlyoutWindow : Window
         BuildPeripherals();
     }
 
+    private void SystemExpandButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isSystemExpanded = !_isSystemExpanded;
+        SyncSectionExpandChrome();
+    }
+
+    private bool ShouldSampleSystem() =>
+        !_isClosing &&
+        !_isClosed &&
+        IsVisible &&
+        WindowState != WindowState.Minimized &&
+        (_desk.Modules?.Options.CoreEnabled ?? true);
+
+    private void SyncSystemSampling()
+    {
+        if (ShouldSampleSystem())
+        {
+            if (_systemMonitorCts is null)
+                StartSystemMonitor();
+        }
+        else
+        {
+            StopSystemMonitor();
+        }
+    }
+
+    private void StartSystemMonitor()
+    {
+        if (_systemMonitorCts is not null || !ShouldSampleSystem())
+            return;
+
+        int token = unchecked(++_systemRunToken);
+        var cts = new CancellationTokenSource();
+        var previousTask = _systemMonitorTask;
+        _systemMonitorCts = cts;
+        _systemMonitorTask = RunSystemMonitorLoopAsync(token, cts, previousTask);
+    }
+
+    private void StopSystemMonitor()
+    {
+        unchecked { _systemRunToken++; }
+        var cts = _systemMonitorCts;
+        _systemMonitorCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private async Task RunSystemMonitorLoopAsync(int token, CancellationTokenSource cts, Task? previousTask)
+    {
+        try
+        {
+            if (previousTask is not null && !previousTask.IsCompleted)
+            {
+                try { await previousTask; }
+                catch { /* Prior run handled its own errors; wait only to prevent overlapping runs. */ }
+
+                if (!Dispatcher.CheckAccess())
+                    await Dispatcher.InvokeAsync(() => { });
+            }
+
+            if (cts.IsCancellationRequested || token != _systemRunToken || !ShouldSampleSystem())
+                return;
+
+            await _systemMonitor.RunAsync(
+                snapshot => OnSystemSnapshot(snapshot, token, cts.Token),
+                cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"System monitor failed: {ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_systemMonitorCts, cts))
+                _systemMonitorCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void OnSystemSnapshot(SystemSnapshot snapshot, int token, CancellationToken cancellationToken)
+    {
+        if (token != _systemRunToken || cancellationToken.IsCancellationRequested || !ShouldSampleSystem())
+            return;
+
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnSystemSnapshot(snapshot, token, cancellationToken));
+            return;
+        }
+
+        ApplySystemSnapshot(snapshot);
+    }
+
+    private void ApplySystemSnapshot(SystemSnapshot snapshot)
+    {
+        SystemSummaryText.Text = SystemFormat.FormatSummary(snapshot);
+
+        double cpuRatio = SystemFormat.PercentRatio(snapshot.Cpu);
+        SystemCpuText.Text = SystemFormat.FormatPercent(snapshot.Cpu);
+        ApplySystemBar(SystemCpuFillCol, SystemCpuRestCol, SystemCpuBarFill, cpuRatio, BarBrushKey(cpuRatio, warnAt: 0.75, dangerAt: 0.90));
+
+        double memRatio = SystemFormat.UsageRatio(snapshot.MemoryUsed, snapshot.MemoryTotal);
+        SystemMemoryText.Text = SystemFormat.FormatMemory(snapshot.MemoryUsed, snapshot.MemoryTotal);
+        ApplySystemBar(SystemMemoryFillCol, SystemMemoryRestCol, SystemMemoryBarFill, memRatio, BarBrushKey(memRatio, warnAt: 0.80, dangerAt: 0.90));
+
+        double diskRatio = SystemFormat.DiskUsedRatio(snapshot.DiskFree, snapshot.DiskTotal);
+        SystemDiskLabel.Text = SystemFormat.FormatDiskLabel(snapshot.DriveName);
+        SystemDiskText.Text = SystemFormat.FormatDiskFree(snapshot.DiskFree);
+        ApplySystemBar(SystemDiskFillCol, SystemDiskRestCol, SystemDiskBarFill, diskRatio, BarBrushKey(diskRatio, warnAt: 0.80, dangerAt: 0.90));
+
+        SystemNetDownText.Text = SystemFormat.FormatRate(snapshot.DownloadBytesPerSecond);
+        SystemNetUpText.Text = SystemFormat.FormatRate(snapshot.UploadBytesPerSecond);
+
+        string? battery = SystemFormat.FormatBattery(snapshot.BatteryPercent, snapshot.Charging);
+        if (battery is not null)
+        {
+            SystemBatteryPanel.Visibility = Visibility.Visible;
+            SystemBatteryText.Text = battery;
+            Grid.SetColumn(SystemUptimePanel, 1);
+            SystemUptimePanel.HorizontalAlignment = HorizontalAlignment.Right;
+            SystemUptimeLabel.Width = double.NaN;
+            SystemUptimeLabel.FontSize = 11;
+            SystemUptimeLabel.Margin = new Thickness(0, 0, 5, 0);
+            SetBrushResourceIfChanged(SystemUptimeLabel, TextBlock.ForegroundProperty, "TextMutedBrush");
+        }
+        else
+        {
+            SystemBatteryPanel.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(SystemUptimePanel, 0);
+            SystemUptimePanel.HorizontalAlignment = HorizontalAlignment.Left;
+            SystemUptimeLabel.Width = 58;
+            SystemUptimeLabel.FontSize = 11.5;
+            SystemUptimeLabel.Margin = new Thickness(0, 0, 6, 0);
+            SetBrushResourceIfChanged(SystemUptimeLabel, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        }
+        SystemUptimeText.Text = SystemFormat.FormatUptime(snapshot.Uptime);
+
+        UpdateTopAppRows(snapshot.TopCpu, _topCpuRows, static a => SystemFormat.FormatAppCpu(a.Cpu));
+        UpdateTopAppRows(snapshot.TopMemory, _topMemRows, static a => SystemFormat.FormatAppMemory(a.MemoryBytes));
+    }
+
+    private static string BarBrushKey(double ratio, double warnAt, double dangerAt) =>
+        ratio >= dangerAt ? "DangerBrush" : (ratio >= warnAt ? "WarningBrush" : "AccentBrush");
+
+    private static void ApplySystemBar(
+        ColumnDefinition fillCol,
+        ColumnDefinition restCol,
+        Border fillBar,
+        double ratio,
+        string brushKey)
+    {
+        double clamped = Math.Clamp(ratio, 0.0, 1.0);
+        fillCol.Width = new GridLength(clamped, GridUnitType.Star);
+        restCol.Width = new GridLength(1.0 - clamped, GridUnitType.Star);
+        fillBar.Visibility = clamped > 0.001 ? Visibility.Visible : Visibility.Collapsed;
+        SetBrushResourceIfChanged(fillBar, Border.BackgroundProperty, brushKey);
+    }
+
+    private static void SetBrushResourceIfChanged(FrameworkElement element, DependencyProperty property, string brushKey)
+    {
+        if (!string.Equals(element.Tag as string, brushKey, StringComparison.Ordinal))
+        {
+            element.Tag = brushKey;
+            element.SetResourceReference(property, brushKey);
+        }
+    }
+
+    private static void UpdateTopAppRows(
+        IReadOnlyList<AppUsage> apps,
+        TopAppRow[] rows,
+        Func<AppUsage, string> formatValue)
+    {
+        if (apps.Count == 0)
+        {
+            rows[0].NameText.Text = SystemFormat.Dash;
+            SetBrushResourceIfChanged(rows[0].NameText, TextBlock.ForegroundProperty, "TextMutedBrush");
+            rows[0].ValueText.Text = string.Empty;
+            for (int i = 1; i < rows.Length; i++)
+            {
+                if (rows[i].Container is { } container)
+                    container.Visibility = Visibility.Hidden;
+            }
+            return;
+        }
+
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var row = rows[i];
+            if (i < apps.Count)
+            {
+                var app = apps[i];
+                if (row.Container is { } container)
+                    container.Visibility = Visibility.Visible;
+                row.NameText.Text = string.IsNullOrWhiteSpace(app.Name) ? SystemFormat.Dash : app.Name;
+                SetBrushResourceIfChanged(row.NameText, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+                row.ValueText.Text = formatValue(app);
+            }
+            else
+            {
+                if (row.Container is { } container)
+                    container.Visibility = Visibility.Hidden;
+                row.NameText.Text = string.Empty;
+                row.ValueText.Text = string.Empty;
+            }
+        }
+    }
+
     private void CameraSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isUpdatingUi) return;
@@ -1690,13 +1938,22 @@ internal partial class FlyoutWindow : Window
         UiHelpers.OpenWindowsSettings("ms-settings:bluetooth", _notify);
     }
 
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        SyncSystemSampling();
+
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
         if (_isClosing || _isClosed)
             return;
 
         if (WindowState == WindowState.Minimized)
+        {
+            StopSystemMonitor();
             Dismiss();
+            return;
+        }
+
+        SyncSystemSampling();
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
@@ -1744,6 +2001,7 @@ internal partial class FlyoutWindow : Window
         _toastTimer.Tick -= ToastTimer_Tick;
 
         SourceInitialized -= OnSourceInitialized;
+        IsVisibleChanged -= OnIsVisibleChanged;
         StateChanged -= OnWindowStateChanged;
         SizeChanged -= OnWindowSizeChanged;
         Deactivated -= OnWindowDeactivated;
